@@ -43,7 +43,12 @@ set(SOURCES
 	"src/ui/gen/overlay_shd.h"
 	"src/draw.c"
 	"src/draw/gen/sprite_tiled_shd.h"
+	"src/rc.c"
 )
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	list(APPEND SOURCES "src/rc/linux.c")
+endif()
 
 compile_draw_shader(
 	${CMAKE_CURRENT_SOURCE_DIR}/src/ui/overlay.glsl
