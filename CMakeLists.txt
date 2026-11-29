@@ -45,6 +45,7 @@ set(SOURCES
 	"src/draw/gen/sprite_tiled_shd.h"
 	"src/rc.c"
 	"src/rc/input.c"
+	"src/rc/screenshot.c"
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

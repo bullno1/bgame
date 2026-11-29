@@ -5,8 +5,9 @@
 Background agent sessions have no X display, but the sandbox has the GPU and a Wayland socket,
 so the game runs for real inside a headless compositor of the agent's own: `weston
 --backend=headless --renderer=gl --socket=<name> --debug`, then the loader with
-`WAYLAND_DISPLAY=<name> SDL_VIDEODRIVER=wayland` from the project root, and
-`weston-screenshooter` under the same `WAYLAND_DISPLAY` for a picture (it comes out flipped
+`WAYLAND_DISPLAY=<name> SDL_VIDEODRIVER=wayland` from the project root. A picture of the
+game is asked of the game over the remote control channel (`rc.md`); only what dear imgui
+draws needs `weston-screenshooter` under the same `WAYLAND_DISPLAY` (it comes out flipped
 vertically; only tried with the compositor started with `--debug`). Nothing can inject input
 there from outside (no uinput, no Xwayland for `xdotool`), so a press or a click is sent
 over the remote control channel (`rc.md`: start the game with `--rc=<path>` and ask it

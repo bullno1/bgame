@@ -164,9 +164,27 @@
   used a skill, a movement key moved the player, a chord of four took five frames, and
   a chord cancelled by its connection closing left its first key free to be pressed
   again. Not tried: relative mouse mode (free look, the radial's grab), a gamepad, text.
-- Not there yet: the Windows transport, a screenshot, the console, waits on the game
+- The screenshot is a third unit of the kind, `src/rc/screenshot.c`: a readback of the
+  app canvas, started in the frame of the command. `bgame_rc_update` runs before the
+  scene's update, so the canvas then holds the last frame that was finished, and the
+  readback copies it on a command buffer of its own, submitted at once. The command is
+  a coroutine that waits for the copy at a named point and destroys the readback in its
+  cleanup section, so a closed connection frees it (the destroy waits for the GPU) and
+  writes no file. Dear imgui is not in the picture, because CF draws it after the
+  canvas is blitted to the window; a capture by the compositor is the way to see it.
+  The alpha is written as opaque: the canvas keeps whatever the blending left there
+  (157 to 255 in the game) while the window shows the stored colour as it is, so the
+  file would otherwise look washed out in a viewer that honours it. The PNG is encoded
+  in memory and written with stdio, not PhysFS, which resolves a write against the
+  write directory: the path is the client's, absolute or from the game's working
+  directory, since an agent's sandbox shares only the project's directory with the
+  host. A canvas that is not four bytes a pixel is refused. The size in the reply is
+  the canvas's, which is the window's only while the two are the same. Checked in the
+  game on 2026-11-29: the menu, a hovered button, the dungeon and the targeting panel
+  came out upright and in the screen's colours at 800 by 600 in about four frames, a
+  capture by the compositor with the F12 overlay open showed the overlay and the
+  command's picture of the same moment did not, two connections at once each got their
+  file, and a cancelled one left no file and a game that went on.
+- Not there yet: the Windows transport, the console, waits on the game
   and on a reload count, a timeout for a command that never ends, and commands that
-  know their scene so that a scene's exit cancels them. One finding for the
-  screenshot: a readback of the app canvas at the top of a frame is the finished
-  previous frame, without dear imgui, which CF draws after the blit (read from the
-  source, not run).
+  know their scene so that a scene's exit cancels them.
