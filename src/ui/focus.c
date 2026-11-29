@@ -33,6 +33,7 @@ typedef struct {
 	focus_node_t root;
 	int num_nodes;
 	BHAMT_TABLE(bgame_ui_id_t, focus_node_t*) index;
+	bgame_ui_id_t leaving_modal;
 } focus_tree_t;
 
 typedef struct {
@@ -78,23 +79,30 @@ is_enabled(const focus_node_t* node) {
 	return true;
 }
 
-/*! The element or the ancestor that was exiting last frame, 0 for none; walks the UI tree, since the one leaving need not be a focus node */
+static const bgame_ui_tree_t*
+ui_tree_of(const focus_tree_t* tree) {
+	return tree == bgame_ui_focus_state.current ? bgame_ui_current_tree() : bgame_ui_previous_tree();
+}
+
 static bgame_ui_id_t
-leaving_root(bgame_ui_id_t id) {
-	const bgame_ui_tree_t* tree = bgame_ui_previous_tree();
-	if (tree == NULL || id == 0) { return 0; }
-	bgame_ui_node_t* const* slot = bhamt_get(&tree->index, id);
-	for (const bgame_ui_node_t* node = slot != NULL ? *slot : NULL; node != NULL; node = node->parent) {
-		if (node->transition != NULL && node->transition->phase == BGAME_UI_TRANSITION_EXITING) {
-			return node->id;
-		}
-	}
-	return 0;
+leaving_root(const focus_tree_t* tree, bgame_ui_id_t id) {
+	const bgame_ui_node_t* root = bgame_ui_exiting_root(ui_tree_of(tree), id);
+	return root != NULL ? root->id : 0;
 }
 
 static bool
-is_leaving(bgame_ui_id_t id) {
-	return leaving_root(id) != 0;
+is_leaving(const focus_tree_t* tree, bgame_ui_id_t id) {
+	return leaving_root(tree, id) != 0;
+}
+
+static bgame_ui_id_t
+find_leaving_modal(const focus_tree_t* tree, const focus_node_t* group) {
+	for (const focus_node_t* child = group->first_child; child != NULL; child = child->next_sibling) {
+		if ((child->flags & BGAME_UI_FOCUS_MODAL) && is_leaving(tree, child->id)) { return child->id; }
+		bgame_ui_id_t found = find_leaving_modal(tree, child);
+		if (found != 0) { return found; }
+	}
+	return 0;
 }
 
 static bool
@@ -136,6 +144,7 @@ is_inside(const focus_node_t* node, const focus_node_t* ancestor) {
 /*! Targets in a group, in declaration order; an enterable group counts as one */
 static void
 collect_targets(
+	const focus_tree_t* tree,
 	focus_node_t* group,
 	const focus_node_t* exclude,
 	focus_node_t** out,
@@ -143,10 +152,10 @@ collect_targets(
 ) {
 	for (focus_node_t* child = group->first_child; child != NULL; child = child->next_sibling) {
 		if (child->flags & BGAME_UI_FOCUS_DISABLED) { continue; }
-		if (is_leaving(child->id)) { continue; }
+		if (is_leaving(tree, child->id)) { continue; }
 		if (child != exclude && is_focusable(child)) { out[(*count)++] = child; }
 		if (child->is_group && !(child->flags & BGAME_UI_FOCUS_ENTERABLE)) {
-			collect_targets(child, exclude, out, count);
+			collect_targets(tree, child, exclude, out, count);
 		}
 	}
 }
@@ -158,7 +167,7 @@ collect_candidates(focus_tree_t* tree, focus_node_t* group, const focus_node_t* 
 		_Alignof(focus_node_t*)
 	);
 	*count = 0;
-	collect_targets(group, exclude, out, count);
+	collect_targets(tree, group, exclude, out, count);
 	return out;
 }
 
@@ -297,10 +306,10 @@ find_fallback(void) {
 
 	for (focus_node_t* ancestor = old->parent; ancestor->parent != NULL; ancestor = ancestor->parent) {
 		focus_node_t* survivor = find_node(tree, ancestor->id);
-		if (survivor == NULL || is_leaving(ancestor->id)) {
+		if (survivor == NULL || is_leaving(tree, ancestor->id)) {
 			if (is_scope(ancestor) && ancestor->restore != 0) {
 				focus_node_t* restored = find_node(tree, ancestor->restore);
-				if (is_focusable(restored) && !is_leaving(restored->id)) { return restored; }
+				if (is_focusable(restored) && !is_leaving(tree, restored->id)) { return restored; }
 			}
 			continue;
 		}
@@ -395,7 +404,7 @@ bgame_ui_focus_begin(const bgame_ui_pointer_t* pointer) {
 	bgame_ui_id_t under = 0;
 	state->pointed = 0;
 	focus_tree_t* tree = state->previous;
-	if (tree != NULL) {
+	if (tree != NULL && tree->leaving_modal == 0) {
 		focus_node_t* focused = find_node(tree, state->focused);
 		focus_node_t* scope = focused != NULL ? modal_scope_of(focused) : &tree->root;
 		for (int i = pointer->num_over - 1; i >= 0; --i) {
@@ -438,6 +447,7 @@ bgame_ui_focus_end(void) {
 	}
 
 	fill_bounds(&tree->root);
+	tree->leaving_modal = find_leaving_modal(tree, &tree->root);
 
 	if (state->autofocus != 0) {
 		focus_node_t* node = find_node(tree, state->autofocus);
@@ -448,7 +458,7 @@ bgame_ui_focus_end(void) {
 	}
 
 	focus_node_t* focused = find_node(tree, state->focused);
-	if (!is_focusable(focused) || is_leaving(state->focused)) {
+	if (!is_focusable(focused) || is_leaving(tree, state->focused)) {
 		focused = find_fallback();
 		write_focus(focused != NULL ? focused->id : 0, BGAME_UI_FOCUS_CAUSE_FALLBACK);
 	}
@@ -584,7 +594,9 @@ bgame_ui_focus_action_at(bgame_ui_loc_t loc, uint32_t actions) {
 	}
 
 	for (int bit = 0; bit < 32; ++bit) {
-		if ((actions & (1u << bit)) && state->routed[bit] == state->open->id) { return true; }
+		if ((actions & (1u << bit)) && state->routed[bit] == state->open->id) {
+			return !is_leaving(state->current, state->open->id);
+		}
 	}
 	return false;
 }
@@ -616,8 +628,9 @@ bgame_ui_focus_route(uint32_t actions) {
 	focus_tree_t* tree = state->previous;
 	if (tree == NULL) { return 0; }
 	set_mode_navigation();
+	if (tree->leaving_modal != 0) { return tree->leaving_modal; }
 	// A leaving subtree swallows the action: handled, by the one leaving
-	bgame_ui_id_t leaving = leaving_root(state->focused);
+	bgame_ui_id_t leaving = leaving_root(tree, state->focused);
 	if (leaving != 0) { return leaving; }
 	return route_from(find_node(tree, state->focused), actions);
 }
@@ -627,6 +640,7 @@ bgame_ui_focus_route_pointer(uint32_t actions) {
 	focus_state_t* state = &bgame_ui_focus_state;
 	focus_tree_t* tree = state->previous;
 	if (tree == NULL) { return 0; }
+	if (tree->leaving_modal != 0) { return tree->leaving_modal; }
 	// The over chain never holds a leaving element, so no check is needed here
 	return route_from(find_node(tree, state->pointed), actions);
 }
@@ -637,7 +651,8 @@ bgame_ui_focus_move_as(bgame_ui_focus_dir_t dir, bgame_ui_focus_cause_t cause) {
 	focus_tree_t* tree = state->previous;
 	if (tree == NULL) { return false; }
 	if (cause == BGAME_UI_FOCUS_CAUSE_NAVIGATION) { set_mode_navigation(); }
-	if (is_leaving(state->focused)) { return false; }
+	if (cause == BGAME_UI_FOCUS_CAUSE_NAVIGATION && tree->leaving_modal != 0) { return false; }
+	if (is_leaving(tree, state->focused)) { return false; }
 
 	focus_node_t* cur = find_node(tree, state->focused);
 	if (!is_focusable(cur)) {

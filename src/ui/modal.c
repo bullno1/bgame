@@ -3,7 +3,6 @@
 #include <bgame/ui/focus.h>
 #include <bgame/reloadable.h>
 #include <bfmt_log.h>
-#include "internal.h"
 
 typedef struct {
 	bgame_ui_id_t current;
@@ -32,17 +31,27 @@ bgame_ui_modal_open(const char* name) {
 void
 bgame_ui_modal_close(void) {
 	modal_state_t* state = &bgame_ui_modal_state;
-	bgame_ui_id_t id = *bgame_ui_peek_ctx(modal_ctx);
-	if (id == 0) { id = state->current; }
+	bgame_ui_id_t open = *bgame_ui_peek_ctx(modal_ctx);
+	bgame_ui_id_t id = open != 0 ? open : state->current;
 	if (id == 0) {
-		bgame_ui_report((bgame_ui_loc_t){ 0 }, "No modal to close");
+		bgame_ui_report(BUI_AT_ELEMENT, "No modal to close");
 		return;
 	}
 	if (id != state->current) {
-		bgame_ui_report((bgame_ui_loc_t){ 0 }, "Closing a modal that is not the open one");
+		bgame_ui_report(BUI_AT_ELEMENT, "Closing a modal that is not the open one");
 		return;
 	}
 	state->closing = true;
+	if (open != 0) { bgame_ui_start_exit(open); }
+}
+
+bool
+bgame_ui_modal_closing(void) {
+	if (*bgame_ui_peek_ctx(modal_ctx) == 0) {
+		bgame_ui_report(BUI_AT_ELEMENT, "Not inside a modal");
+		return false;
+	}
+	return bgame_ui_modal_state.closing;
 }
 
 bool

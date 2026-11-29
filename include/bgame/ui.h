@@ -35,6 +35,14 @@ typedef struct {
 /*! Expands into the current source location */
 #define BUI_HERE() ((bgame_ui_loc_t){ __FILE__, __LINE__ })
 
+/**
+ * Expands into a zero'd @ref bgame_ui_loc_t
+ *
+ * For @ref bgame_ui_report, this anchors the error to the source location at
+ * which the current element is declared.
+ */
+#define BUI_AT_ELEMENT ((bgame_ui_loc_t){ 0 })
+
 // Layout {{{
 
 /**
@@ -462,6 +470,56 @@ bgame_ui_transition_state(bgame_ui_id_t id);
 /*! Whether the element's exit ran to its end last frame, so it can stop being declared */
 bool
 bgame_ui_exited(bgame_ui_id_t id);
+
+/**
+ * Mark a currently open element as exiting.
+ *
+ * This is typically used in a modal, where the decision to close a modal is
+ * written in an inline handler after the modal's header is already declared.
+ *
+ * For example:
+ *
+ *     BUI(*Modal", {
+ *         .transition = { ... },  // Zero-initialize .exiting to false
+ *     }) {
+ *         bgame_ui_id_t modal_id = bgame_ui_open_id();
+ *
+ *         BUI("Close", {  // Close button
+ *         }) {
+ *             if (bgame_ui_focus_action(UI_ACTION_ACCEPT)) {
+ *                 // By this point, the modal is already declared so the only
+ *                 // way to change it is through this function
+ *                 bgame_ui_start_exit(modal_id);
+ *             }
+ *         }
+ *     }
+ *
+ * Without this function, there is one frame of lag when the library only
+ * discover the closing state of a modal when it is declared in the next frame.
+ */
+void
+bgame_ui_start_exit(bgame_ui_id_t id);
+
+/**
+ * Report an issue with the current UI code
+ *
+ * This function allows a UI widget or helper library to report misuse or
+ * misconfiguration.
+ * The errors will be logged once and shown in the UI inspector.
+ * Moreover, elements with errors will be highlighted when the inspector is
+ * open.
+ *
+ * Since the UI is in immediate mode, this function should be called on every
+ * frame that the error persists.
+ *
+ * @param loc The source location where the error occurs.
+ * @param message The error message.
+ *
+ * @see @ref BUI_AT_ELEMENT
+ * @see @ref BUI_HERE
+ */
+void
+bgame_ui_report(bgame_ui_loc_t loc, const char* message);
 
 /*! The elements under the pointer last frame, outermost first */
 const bgame_ui_id_t*

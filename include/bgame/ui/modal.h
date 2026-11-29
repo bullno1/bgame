@@ -39,6 +39,10 @@ bgame_ui_modal_end(void);
 void
 bgame_ui_modal_close(void);
 
+/*! Check whether the current modal is doing its exit transition */
+bool
+bgame_ui_modal_closing(void);
+
 /*! `bgame_ui_modal_begin("Name", { .content = ..., .transition = ... })`: @ref bgame_ui_modal_begin_at from here */
 #define bgame_ui_modal_begin bgame_ui__modal_begin_line(__LINE__)
 #define bgame_ui__modal_begin_line(LINE) \

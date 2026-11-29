@@ -1,5 +1,4 @@
 #include <bgame/ui/presence.h>
-#include "internal.h"
 
 bool
 bgame_ui_presence_begin_at(bgame_ui_loc_t loc, bgame_ui_key_t key, bool present, const bgame_ui_element_t* element) {

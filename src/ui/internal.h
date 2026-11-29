@@ -106,6 +106,12 @@ typedef struct {
 const bgame_ui_tree_t*
 bgame_ui_previous_tree(void);
 
+const bgame_ui_tree_t*
+bgame_ui_current_tree(void);
+
+const bgame_ui_node_t*
+bgame_ui_exiting_root(const bgame_ui_tree_t* tree, bgame_ui_id_t id);
+
 /*! The tree bgame_ui_commands draws: this frame's once it ended, else the last one */
 const bgame_ui_tree_t*
 bgame_ui_rendered_tree(void);
@@ -123,9 +129,6 @@ bgame_ui_inspect_frame(const bgame_ui_frame_t* input, const bgame_ui_id_t* over,
 
 bool
 bgame_ui_inspect_active(void);
-
-void
-bgame_ui_report(bgame_ui_loc_t loc, const char* message);
 
 // Focus hooks
 

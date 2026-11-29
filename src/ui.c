@@ -233,6 +233,37 @@ bgame_ui_previous_tree(void) {
 	return ui_previous;
 }
 
+const bgame_ui_tree_t*
+bgame_ui_current_tree(void) {
+	return ui_current;
+}
+
+static const bgame_ui_node_t*
+exiting_root(const bgame_ui_node_t* node) {
+	for (; node != NULL; node = node->parent) {
+		if (node->decl.transition.exiting) { return node; }
+	}
+	return NULL;
+}
+
+const bgame_ui_node_t*
+bgame_ui_exiting_root(const bgame_ui_tree_t* tree, bgame_ui_id_t id) {
+	return exiting_root(find_node(tree, id));
+}
+
+void
+bgame_ui_start_exit(bgame_ui_id_t id) {
+	if (id != 0) {
+		for (bgame_ui_node_t* node = ui_open; node != NULL; node = node->parent) {
+			if (node->id == id) {
+				node->decl.transition.exiting = true;
+				return;
+			}
+		}
+	}
+	bgame_ui_report(BUI_AT_ELEMENT, "Exit started for an element that is not open");
+}
+
 bool
 bgame_ui_element_bounds(bgame_ui_id_t id, bgame_ui_rect_t* bounds) {
 	bgame_ui_node_t* node = find_node(ui_current, id);
@@ -433,7 +464,7 @@ bgame_ui__begin_at(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key) {
 	ui_open = node;
 
 	if (original != NULL) {
-		bgame_ui_report((bgame_ui_loc_t){ 0 }, bgame_print(
+		bgame_ui_report(BUI_AT_ELEMENT, bgame_print(
 			"Duplicate id, same key as the element at ", loc_file(original->loc), ":", original->loc.line
 		).chars);
 	}
@@ -472,7 +503,7 @@ bgame_ui__configure(const bgame_ui_element_t* element) {
 	if (element->focus.kind != BGAME_UI_FOCUS_NONE) {
 		bgame_ui_focus_open(node->id, &element->focus);
 	} else if (element->focus.flags != 0 || element->focus.claims != 0) {
-		bgame_ui_report((bgame_ui_loc_t){ 0 }, "Focus flags or claims on an element that is neither a target nor a group");
+		bgame_ui_report(BUI_AT_ELEMENT, "Focus flags or claims on an element that is neither a target nor a group");
 	}
 
 	ui_block_pending = true;
@@ -1208,6 +1239,7 @@ compute_over_chain(const bgame_ui_tree_t* previous, CF_V2 p, bool drawn, const b
 	for (int i = previous->num_floating - 1; i >= 0; --i) {
 		const bgame_ui_node_t* root = previous->floating[i];
 		if (root->decl.floating.passthrough && !drawn) { continue; }
+		if (!drawn && exiting_root(root) != NULL) { continue; }
 		if (!node_under(root, p, drawn)) { continue; }
 		*chain = out;
 		return descend_over_chain(root, p, drawn, out, 0);
@@ -1403,7 +1435,7 @@ bgame_ui_end(void) {
 	}
 	bgame_ui_tree_t* tree = ui_current;
 	if (ui_open != &tree->root) {
-		bgame_ui_report((bgame_ui_loc_t){ 0 }, "An element in this subtree was never closed");
+		bgame_ui_report(BUI_AT_ELEMENT, "An element in this subtree was never closed");
 	} else if (ui_scope != &ui_root_scope) {
 		BFMT_ERROR("UI frame ended with an id still pushed");
 	}
