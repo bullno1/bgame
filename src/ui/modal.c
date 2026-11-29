@@ -20,12 +20,9 @@ modal_id(const char* name) {
 }
 
 bool
-bgame_ui_modal_open(const char* name) {
-	modal_state_t* state = &bgame_ui_modal_state;
-	if (state->current != 0) { return false; }
-	state->current = modal_id(name);
-	state->closing = false;
-	return true;
+bgame_ui_modal_active(void) {
+	const modal_state_t* state = &bgame_ui_modal_state;
+	return state->current != 0 && bgame_ui_declared(state->current);
 }
 
 void
@@ -58,7 +55,14 @@ bool
 bgame_ui_modal_begin_at(bgame_ui_loc_t loc, const char* name, const bgame_ui_element_t* element) {
 	modal_state_t* state = &bgame_ui_modal_state;
 	bgame_ui_id_t id = modal_id(name);
-	if (state->current != id) { return false; }
+	if (!bgame_ui_modal_active()) {
+		state->current = id;
+		state->closing = false;
+	}
+	if (state->current != id) {
+		bgame_ui_report(loc, "Another modal is open");
+		return false;
+	}
 
 	bgame_ui_element_t elem = *element;
 	elem.floating.attach = BGAME_UI_ATTACH_ROOT;

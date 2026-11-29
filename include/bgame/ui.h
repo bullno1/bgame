@@ -471,6 +471,10 @@ bgame_ui_transition_state(bgame_ui_id_t id);
 bool
 bgame_ui_exited(bgame_ui_id_t id);
 
+/*! Check whether the element with the given id was declared in either this frame or the previous */
+bool
+bgame_ui_declared(bgame_ui_id_t id);
+
 /**
  * Mark a currently open element as exiting.
  *

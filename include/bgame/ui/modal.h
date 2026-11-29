@@ -4,34 +4,61 @@
 #include "../ui.h"
 
 /**
- * One modal at a time, owned by the library, in the manner of dear imgui's popups.
+ * A modal element
  *
- * `bgame_ui_modal_open("Confirm")` anywhere, then every frame, where it is drawn:
+ * Example:
  *
- *     if (bgame_ui_modal_begin("Confirm", { ... })) {
- *         ...
- *         bgame_ui_modal_end();
+ *     // Set `should_open_modal` somewhere else in the code to request a modal
+ *
+ *     // Then later, in a code block that is called every frame
+ *     if (should_open_modal) {
+ *         if (bgame_ui_modal_begin("Confirm", { ... })) {
+ *             ...
+ *             bgame_ui_modal_end();
+ *         } else {
+ *             // Hide the modal until further requests
+ *             should_open_modal = false;
+ *         }
  *     }
  *
- * Begin is true while the modal is open or leaving and declares nothing otherwise.
- * `bgame_ui_modal_close()` inside starts the exit. A coroutine drives one frame per
- * iteration with `while` in place of `if`, yielding after the end.
- * Modal names have a scope of their own, so open and begin need not share one.
+ * Or with a coroutine:
  *
- * The element floats over the root as a modal, autofocused focus group whatever the
- * declaration says; the declaration gives the rest: content, layout, focus claims, and
- * the transition whose exit times the leaving, inherited by the transitions under it.
- * Without a duration the modal is gone the frame after the close.
+ *     // Enter the coroutine to render and handle a modal
+ *     while (bgame_ui_modal_begin("Confirm", { ... })) {
+ *         ...
+ *         bgame_ui_modal_end();
+ *
+ *         // Wait for the next frame
+ *         bco_at(WAIT_FOR_DISMISS) bco_yield();
+ *     }
+ *     // The coroutine naturally exits after the loop above ends
+ *
+ * The element floats over the root, with an auto focus group.
+ * The code between @ref bgame_ui_modal_begin and @ref bgame_ui_modal_end
+ * determines the content of the modal.
+ * Calling @ref bgame_ui_modal_close inside the code block starts the exit
+ * transition.
+ *
+ * @ref bgame_ui_modal_begin is true while the modal is open or leaving.
+ * It returns false for one frame when the modal has finished exiting.
+ * Thus, either use a coroutine to drive the modal (the preferred way) or a
+ * boolean to track its open state as shown in the code snippet above.
+ *
+ * There can only be one modal at a time.
  */
 
-/*! Open the named modal; false when one is already open or leaving */
 bool
-bgame_ui_modal_open(const char* name);
+bgame_ui_modal_active(void);
 
-/*! Open the named modal's element, declared at @p loc, when it is open or leaving: true when the body is to run and @ref bgame_ui_modal_end to be called */
+/**
+ * Open the named modal's element
+ *
+ * Returns true when the modal is open or leaving
+ */
 bool
 bgame_ui_modal_begin_at(bgame_ui_loc_t loc, const char* name, const bgame_ui_element_t* element);
 
+/*! End the modal declaration */
 void
 bgame_ui_modal_end(void);
 

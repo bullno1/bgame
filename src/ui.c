@@ -303,6 +303,11 @@ bgame_ui_exited(bgame_ui_id_t id) {
 		&& state->progress >= 1.f;
 }
 
+bool
+bgame_ui_declared(bgame_ui_id_t id) {
+	return find_node(ui_previous, id) != NULL || find_node(ui_current, id) != NULL;
+}
+
 const bgame_ui_id_t*
 bgame_ui_over(int* count) {
 	if (ui_current == NULL) {

@@ -94,7 +94,8 @@
   queried that the open focus element does not claim, or outside any focus element
   (claims stay declared in the element, the query is the cross-check and still answers
   false), a duplicate id, focus flags or claims without a kind, an anonymous presence, a
-  wrong `bgame_ui_modal_close`, and an element still open when the frame ends. The last
+  wrong `bgame_ui_modal_close`, a modal begun while another is open, and an element still
+  open when the frame ends. The last
   lands on the outermost element left open, not on the culprit, since every close after
   the missing one closes one level too deep. A missing float target is not a problem:
   the caller often cannot know, and hiding is the right answer. A duplicate id is salted

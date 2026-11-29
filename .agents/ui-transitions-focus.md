@@ -82,19 +82,37 @@
   keeps nothing but the condition; an element with no transition is a plain conditional. The
   key must be findable before the open (never `BUI_GEN_ID`). The modal is a presence whose
   condition the library owns; the list will be one per key.
-- Modals (`<bgame/ui/modal.h>`, `ui/modal.c`) follow dear imgui's popups: the library owns
-  the one open modal (`bgame_ui_modal_open(name)`, refused while one is open or leaving,
-  which is what keeps a press during the fade from reopening it); `if
-  (bgame_ui_modal_begin(name, decl)) { ... bgame_ui_modal_end(); }` declares it wherever it
-  is drawn, forcing root attachment and the modal autofocused group, true while open or
-  leaving; `bgame_ui_modal_close()` between begin and end, through a context holding the
-  current modal's id, starts the exit the declared transition times. Begin is an object-like
-  macro over `bgame_ui_modal_begin_at` for the location, like `BUI`. A coroutine writes
-  `while` for `if`, one frame per iteration, ending the modal before it yields, which is
-  how the menu's confirm coroutine drives one and acts on the outcome after the fade. No
-  macro wraps that loop: the end must sit between the body and the yield, which a for
-  increment cannot reach. Modal names hash under a scope of their own, so open and begin
-  need not share one. A close from inside the block starts the exit of the modal's own element in the tree
+- Modals (`<bgame/ui/modal.h>`, `ui/modal.c`): the library owns the one open modal, and
+  `bgame_ui_modal_begin(name, decl)` is the request and the declaration at once. With no
+  modal active it opens the named one, then declares it wherever it is drawn, forcing root
+  attachment and the modal autofocused group, true while open or leaving, with
+  `bgame_ui_modal_end()` after the body. It began as dear imgui's popups, an open by name
+  and a begin that was inert without one, and the open was folded into the begin on
+  2026-11-29 because every use was a coroutine that opened and then looped on the begin.
+  So a begin that is reached is never inert, and it belongs in a loop that stops at its
+  first false: a coroutine writes `while`, one frame per iteration, ending the modal
+  before it yields, which is how the menu's confirm coroutine drives one and acts on the
+  outcome after the fade. An `if` reached every frame needs a flag of the caller's,
+  cleared when begin answers false, or the modal is back the frame after it closed; the
+  library cannot tell that from a new request. False is also the answer while another
+  modal is open or leaving, which is what keeps a press during the fade from opening a
+  second one. That begin is reported as a problem, at its own location and on whatever
+  element is open there, for the one frame it is reached, so the log is where it is seen;
+  `bgame_ui_modal_active()` is how a caller knows first, since a problem has to be
+  avoidable. The open modal is only believed while its element is declared
+  (`bgame_ui_declared`, see `ui.md`), so one whose caller stopped declaring it, a
+  terminated coroutine above all, is forgotten a frame later instead of refusing every
+  other modal for good, and a modal must be declared every frame to keep its claim. That
+  check is exact only because opening is declaring: with a separate open, a modal opened
+  and not yet begun was in neither tree. `bgame_ui_modal_close()` between begin and end,
+  through a context holding the current modal's id, starts the exit the declared
+  transition times. Begin is an object-like macro over `bgame_ui_modal_begin_at` for the
+  location, like `BUI`. No macro wraps the coroutine's loop: the end must sit between the
+  body and the yield, which a for increment cannot reach. Modal names hash under a scope
+  of their own. Checked on 2026-11-29 with a headless driver (open, close, fade and
+  reopen, a second request in the same frame and a frame later, an orphan of another
+  name, the same name cut off in its fade) and in a game through `rc.md`'s commands; no
+  test. A close from inside the block starts the exit of the modal's own element in the tree
   being built, not only at the next begin, so the exit starts on the frame of the close
   and everything above about a leaving subtree holds from the next frame: what is
   declared inside guards no claim and sets no `passthrough` for the fade. That is

@@ -27,6 +27,15 @@ that includes imgui.
   state tables' hash and eq do (a bare one dangled after a reload, which was the
   first-reload crash); the trees' integer-keyed tables use bhamt's defaults. A node's
   `draw`, `measure` and `curve` are called within the frame that declared them.
+- `bgame_ui_declared(id)` is the one read-back that also looks at the tree being built:
+  whether the element was declared last frame or so far in this one, which is what tells
+  an element that is alive from one whose caller stopped (the modal's stale check). An
+  element is in the tree being built from its own open on, so for one that is new this
+  frame the answer depends on where in the frame it is asked; outside a frame both trees
+  are the last completed one. It is not `bgame_ui_bounds` with a second lookup: the tree
+  being built has no boxes until the layout in `bgame_ui_end`, so that would answer a
+  zeroed rectangle where every caller relies on false for "no box yet", and a hidden
+  element is declared without having a box.
 - An id is `hash(scope, name, index)`, local by default: the scope is the open element or the
   last `bgame_ui_push_id`. The key is the first argument of `BUI`, as clay's was: a name,
   `BUI_KEY(name, index)` with the item's identity as the index, never its position,
