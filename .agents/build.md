@@ -1,0 +1,112 @@
+# Build and run
+
+## Running headless, and the watcher
+
+Background agent sessions have no X display, but the sandbox has the GPU and a Wayland socket,
+so the game runs for real inside a headless compositor of the agent's own: `weston
+--backend=headless --renderer=gl --socket=<name> --debug`, then the loader with
+`WAYLAND_DISPLAY=<name> SDL_VIDEODRIVER=wayland` from the project root, and
+`weston-screenshooter` under the same `WAYLAND_DISPLAY` for a picture (it comes out flipped
+vertically; only tried with the compositor started with `--debug`). Nothing can inject input
+there from outside (no uinput, no Xwayland for `xdotool`), so what needs a press, a stick or a
+click is driven from inside the process: by synthetic SDL events pushed from a preloaded
+library, which needs no change to the sources (see `rc.md`), by a temporary hook behind an
+environment variable, removed afterwards, or it is handed to the user with an explicit
+checklist. The loader's output is block buffered when it goes to a file, so run it under
+`stdbuf -oL` to read the log while it runs. Stop the compositor by process name (`pkill -x
+weston`): `pkill -f` on its command line also kills the shell that runs it. UI logic alone can
+be driven without a window by linking the composite's sources against `libbgame.a` and
+`libcute.so` from the `bin` directory with a stub `ui_frame`, as long as nothing measures text.
+The same link drives bgame's own UI core (`bgame_allocator_init`, then
+`bgame_frame_allocator_next_frame` before each `bgame_ui_begin` with an explicit frame): it
+also needs the installed `libSDL3`, a bgame source compiled by hand goes ahead of the archive
+to stand in for its unit, and that compile needs the build's `-DNDEBUG`, or bsfn asserts that
+the module was never bound. The transition glide was checked that way, with a floating element
+retargeted in each phase. They are also sandboxed and cannot see the user's processes: if
+`./cmd/linux/watch` is running, it builds on every write under the project's `src` or `deps`,
+including the headers a build generates into its `src/gen`. Two ninja processes in one build
+directory fail CMake's `try_compile` (the s2n probes) and can wedge `.ninja_deps` ("premature
+end of file; recovering" on every run, everything rebuilt every time; repair with `ninja -t
+recompact`). The same race can leave an object recorded with no dependencies, which then never
+rebuilds when a header changes: `ninja -t deps | grep "#deps 0,"` finds them, touching their
+sources fixes them. When `.ninja_log` moves without you building, let the watcher build and
+wait for it to go quiet instead of running `./cmd/linux/build`. In the game F12 opens the debug
+overlay with a scene switcher, a Reload button, and `cf_draw3d_stats` under "Render stats".
+
+## CI and platform builds
+
+The game's CI (`.github/workflows/build.yml` in its repository) builds the static
+RelWithDebInfo configuration on four platforms through the same scripts: `cmd/steamrt/build`
+inside the Steam Runtime SDK image (`sdk.sh` runs the tools directly there),
+`cmd/appimage/build` on a plain runner, which builds the Debian image with the runner's podman
+(a locally built image cannot be a job's `container:`) and keeps it between runs as a `podman
+save` archive in a cache keyed on the Containerfile's hash, loaded before the build so `sdk.sh`
+finds its tag; a cached image is never refreshed, so Debian's updates only arrive with an edit
+of the file or a deleted cache entry (the upload of the AppImage as an artifact is commented
+out), `cmd/web/build` with emsdk pinned to the local version, and `cmd/win/build.bat` on a
+Visual Studio 2026 runner (through the submodule's path, `deps/bgame/cmd/win/build.bat`,
+because Git for Windows checks the game's `cmd` symlink out as a text file). The web and
+appimage jobs fetch LFS, since the page preloads `assets/` and the AppImage carries them; the
+others pack pointer files, which a build never reads. The steamrt and appimage jobs also run
+the tests (`cmd/steamrt/test`, `cmd/appimage/test`); the other two only build them. The
+appimage job's ccache is `~/.cache/ccache` on the runner, the directory `sdk.sh` mounts into
+the container. A non-reloadable build defines `BSFN_NO_RELOAD` through `<bgame/reloadable.h>`,
+so include that, never `<bsfn.h>` directly: the latter is a hard error on every target but
+x86_64 unix. To check the Windows build locally use `cmd/msvc-wine/build`. Where SDL3 comes
+from is `BGAME_SYSTEM_SDL` in `prelude.cmake`, and its default `AUTO` follows the build: a
+reloadable build links the installed SDL3 when there is one (a development build), a static one
+fetches and builds CF's pinned SDL3 and links it in, so a release never depends on the host's,
+a steamrt build (`PLATFORM_NAME`) always takes the SDK's, and a cross build never looks at the
+host's. CF then picks the static library of an installed SDL3 for a static build when the
+package has one, which the SDK's does, so the static steamrt binary has the SDK's SDL3 linked
+in, not `libSDL3.so.0` from the runtime. s2n 1.6.3 does not compile against OpenSSL 4, so on
+Linux the prelude points it at the `openssl-3` compat package (`/usr/include/openssl-3`,
+`/usr/lib/openssl-3`) when that is installed; the SDK has OpenSSL 3 and no such directory. s2n
+always links the shared libcrypto: CF forces `S2N_USE_CRYPTO_SHARED_LIBS` on in its own
+`CMakeLists.txt`, since a distribution's `libcrypto.a` needs zlib and zstd that nothing links,
+so a build that wants the static one has to change it there. A static Linux build directory
+also caches the fetched SDL's configure probes, which a host glibc update can make stale (an
+SDL source then fails on a function the header no longer declares): `cmake -U<HAVE_...> <build
+dir>` runs the probe again. Known msvc-wine quirk: with CF's `tools` directory on the include
+path, MSVC under Wine answers `__has_include(<endian.h>)` with yes and then fails to open it in
+`yyjson.c`; native MSVC does not. To get past it locally, force-include a header that defines
+`yyjson_has_include(x)` as 0 (`-DCMAKE_C_FLAGS=/FI<file>`).
+
+## AppImage
+
+`cmd/appimage/build` makes the Linux release that is not for Steam: a static build inside
+a Debian 12 image, packed into `bin/appimage/<config>-static/<APP>-x86_64.AppImage`. Debian 12 sets the glibc floor (the binary needs 2.34 today, so Ubuntu 22.04
+runs it), and `PLATFORM_NAME=appimage` is not `steamrt`, so the prelude fetches SDL and
+links it in.
+
+- The image is `cmd/appimage/Containerfile`, tagged `localhost/bgame-appimage:<first 12
+  of the file's sha256>` and built by `sdk.sh` when that tag is missing, so an edit of the
+  file is a new image and nothing else is. It holds clang 19 and, pinned by version and
+  checksum, mold, appimagetool (extracted, since a container has no FUSE) and the AppImage
+  runtime (`APPIMAGETOOL_RUNTIME_FILE`, so packing never downloads). `BGAME_SDK=appimage`
+  inside it makes the scripts run the tools directly, as `ID=steamrt` does for the SDK.
+  apt runs with `APT::Sandbox::User=root`: under rootless podman with a single mapped uid
+  it cannot drop to `_apt`.
+- `cmake/appimage.cmake` links with `--as-needed` and the image has no GLU package, so the
+  GL libraries CF lists and nothing uses are not dependencies; the rpath is
+  `$ORIGIN/../lib`, set as the install rpath and used for the build too, since an install
+  would otherwise strip it.
+- `cmd/appimage/pack` runs inside the image after the build. What ships is what CMake
+  installs for the `bgame-app` component (`add_bgame_app` for a static build's executable,
+  `bgame_pack_assets` for its zip), into `AppDir/usr/bin`; a game adds a file with its own
+  `install(... COMPONENT bgame-app)`. Libraries are bundled by `APP_IMAGE_BUNDLE`
+  (`bgame.env`): shell patterns separated by spaces, matched against the names `ldd`
+  prints for the executable, so only a library that is linked, directly or through
+  another, is copied, into `usr/lib` with its rpath set to `$ORIGIN`. The default is
+  libcrypto and what some distributions build it against (zstd, brotli); set but empty
+  bundles nothing. The `.desktop` file and the icon come from `APP_IMAGE_DIR`
+  (`packaging/appimage`: `<APP>.desktop`, and `<Icon>.png` or `.svg`); without them a
+  minimal entry is generated and bgame's default icon used (`cmd/appimage/icon.png`, CF's
+  `assets/CF_Logo_Hifi.svg` rendered by ImageMagick into a 256-pixel square). The game has the desktop
+  file and no icon yet.
+- `cmd/appimage/run` needs FUSE on the host; `--appimage-extract-and-run` is the way
+  without it.
+- Generated shader headers (the game's `src/gen`, bgame's `src/draw/gen`) are in the source
+  tree and shared by every build directory. A build in another directory at the same time, the
+  watcher's above all, can rewrite one under a compile, which clang reports as a crash with
+  exit code 135 (a bus error) in the file that includes it: run the build again.
