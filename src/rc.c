@@ -1,16 +1,22 @@
 #include <bgame/rc.h>
 #include <bgame/app.h>
+#include <bgame/entrypoint.h>
 #include <bgame/allocator.h>
 #include <bgame/reloadable.h>
 #include <bfmt_log.h>
 #include <barray.h>
 #include <cute_defines.h>
 #include <cute_c_runtime.h>
+#include <cute_multithreading.h>
+#include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "internal.h"
 #include "rc/internal.h"
 
 AUTOLIST_DEFINE(bgame__rc_command_list)
+AUTOLIST_DEFINE(bgame__rc_event_list)
 
 #define RC_MAX_CONNECTIONS 4
 #define RC_MAX_INSTANCES 16
@@ -19,6 +25,11 @@ AUTOLIST_DEFINE(bgame__rc_command_list)
 #define RC_CORO_STACK 1024
 #define RC_OUTPUT_MAX (16 * 1024 * 1024)
 #define RC_ENDPOINT_MAX 256
+#define RC_EVENT_NAME_MAX 48
+#define RC_LOG_TEXT_MAX (BLOG_LINE_BUF_SIZE + 512)
+#define RC_LOG_QUEUE_MAX (16 * 1024)
+
+static_assert(RC_MAX_CONNECTIONS <= 32, "A connection is a bit in a row's subscribers");
 
 typedef struct rc_connection_s rc_connection_t;
 
@@ -48,10 +59,18 @@ struct rc_connection_s {
 };
 
 typedef struct {
+	char name[RC_EVENT_NAME_MAX];
+	uint32_t subscribers;
+	barray(char) retained;
+} rc_event_row_t;
+
+typedef struct {
 	bgame_rc_handle_t listener;
 	int instance;
 	char identity[RC_ENDPOINT_MAX];
 	rc_connection_t connections[RC_MAX_CONNECTIONS];
+	barray(rc_event_row_t) events;
+	barray(char) event_line;
 } rc_state_t;
 
 typedef struct {
@@ -60,10 +79,32 @@ typedef struct {
 	bool wrote;
 } rc_output_t;
 
+typedef struct {
+	int len;
+	int dropped;
+	char text[RC_LOG_QUEUE_MAX];
+} rc_log_queue_t;
+
 BGAME_PRIVATE_VAR(bgame_rc, rc_state_t*, rc)
+BGAME_PRIVATE_VAR(bgame_rc, size_t, rc_state_size)
 
 static rc_output_t rc_output;
 static bfmt_stream_t rc_stream;
+static bool rc_writing;
+static bool rc_event_has_text;
+static bool rc_log_sink_added;
+static CF_ThreadId rc_main_thread;
+static atomic_bool rc_log_enabled;
+static atomic_flag rc_log_lock = ATOMIC_FLAG_INIT;
+static rc_log_queue_t rc_log_queue;
+
+BGAME_RC_EVENT(log,
+	.help = "A line of the log: <level> <file>:<line> <text>",
+);
+
+BGAME_RC_EVENT(reload,
+	.help = "A hot reload of the code: begin, then end",
+);
 
 static void
 rc_append(barray(char)* buffer, const char* text, size_t len) {
@@ -113,8 +154,29 @@ rc_write_result(void* userdata, const char* string, int len) {
 	}
 }
 
+static void
+rc_write_event(void* userdata, const char* string, int len) {
+	(void)userdata;
+	if (len <= 0) { return; }
+
+	if (!rc_event_has_text) {
+		rc_event_has_text = true;
+		rc_append(&rc->event_line, " ", 1);
+	}
+
+	size_t old_len = barray_len(rc->event_line);
+	rc_append(&rc->event_line, string, (size_t)len);
+	for (size_t i = old_len; i < barray_len(rc->event_line); ++i) {
+		char c = rc->event_line[i];
+		if (c == '\n' || c == '\r') { rc->event_line[i] = ' '; }
+	}
+}
+
+static bfmt_stream_t rc_event_stream = { .write = rc_write_event };
+
 bfmt_stream_t*
 bgame_rc__begin_output(bgame_rc_call_t* call) {
+	rc_writing = true;
 	rc_output = (rc_output_t){ .connection = call->connection, .line_start = true };
 	rc_stream = (bfmt_stream_t){ .write = rc_write_output, .userdata = &rc_output };
 	return &rc_stream;
@@ -128,6 +190,7 @@ bgame_rc__end_output(bgame_rc_call_t* call) {
 	} else if (!rc_output.line_start) {
 		rc_append(&connection->out, "\n", 1);
 	}
+	rc_writing = false;
 }
 
 bfmt_stream_t*
@@ -149,6 +212,208 @@ bgame_rc__coro(bgame_rc_call_t* call) {
 	CF_ASSERT(call->active && !call->spawned);
 	call->spawned = true;
 	return call->connection->coro;
+}
+
+bool
+bgame_rc__subscribed(const bgame_rc_event_t* event) {
+	if (rc == NULL) { return false; }
+
+	CF_ASSERT(event->index >= 0 && event->index < (int)barray_len(rc->events));
+	return rc->events[event->index].subscribers != 0;
+}
+
+bool
+bgame_rc__begin_event(const bgame_rc_event_t* event) {
+	if (rc == NULL) { return false; }
+
+	CF_ASSERT(event->index >= 0 && event->index < (int)barray_len(rc->events));
+	if (!event->retained && rc->events[event->index].subscribers == 0) { return false; }
+
+	CF_ASSERT(!rc_writing);
+	rc_writing = true;
+	rc_event_has_text = false;
+	barray_clear(rc->event_line);
+	rc_append(&rc->event_line, "! ", 2);
+	rc_append(&rc->event_line, event->name, strlen(event->name));
+	return true;
+}
+
+bfmt_stream_t*
+bgame_rc__event_stream(void) {
+	return &rc_event_stream;
+}
+
+void
+bgame_rc__end_event(const bgame_rc_event_t* event) {
+	rc_event_row_t* row = &rc->events[event->index];
+	rc_append(&rc->event_line, "\n", 1);
+
+	size_t len = barray_len(rc->event_line);
+	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
+		if ((row->subscribers & (UINT32_C(1) << i)) == 0) { continue; }
+		rc_append(&rc->connections[i].out, rc->event_line, len);
+	}
+
+	if (event->retained) {
+		barray_clear(row->retained);
+		rc_append(&row->retained, rc->event_line, len);
+	}
+
+	rc_writing = false;
+}
+
+static void
+rc_resolve_events(void) {
+	AUTOLIST_FOREACH(entry, bgame__rc_event_list) {
+		bgame_rc_event_t* event = entry->value_addr;
+		CF_ASSERT(strlen(event->name) < RC_EVENT_NAME_MAX);
+
+		int num_rows = (int)barray_len(rc->events);
+		int index = 0;
+		while (index < num_rows && strcmp(rc->events[index].name, event->name) != 0) { ++index; }
+		if (index == num_rows) {
+			rc_event_row_t row = { 0 };
+			snprintf(row.name, sizeof(row.name), "%s", event->name);
+			barray_push(rc->events, row, bgame_default_allocator);
+		}
+		event->index = index;
+	}
+}
+
+static const bgame_rc_event_t*
+rc_find_event(const char* name) {
+	AUTOLIST_FOREACH(entry, bgame__rc_event_list) {
+		const bgame_rc_event_t* event = entry->value_addr;
+		if (strcmp(event->name, name) == 0) { return event; }
+	}
+
+	return NULL;
+}
+
+static void
+rc_lock_log_queue(void) {
+	while (atomic_flag_test_and_set_explicit(&rc_log_lock, memory_order_acquire)) { }
+}
+
+static void
+rc_unlock_log_queue(void) {
+	atomic_flag_clear_explicit(&rc_log_lock, memory_order_release);
+}
+
+static void
+rc_emit_log(const char* text, int len) {
+	if (!bgame_rc__begin_event(&bgame_rc_event_log)) { return; }
+
+	rc_write_event(NULL, text, len);
+	bgame_rc__end_event(&bgame_rc_event_log);
+}
+
+static void
+rc_log_sink(const blog_ctx_t* ctx, blog_str_t msg, void* userdata) {
+	(void)userdata;
+	static const char* const level_names[] = {
+		[BLOG_LEVEL_TRACE] = "trace",
+		[BLOG_LEVEL_DEBUG] = "debug",
+		[BLOG_LEVEL_INFO] = "info",
+		[BLOG_LEVEL_WARN] = "warn",
+		[BLOG_LEVEL_ERROR] = "error",
+		[BLOG_LEVEL_FATAL] = "fatal",
+	};
+
+	if (!atomic_load(&rc_log_enabled)) { return; }
+
+	bool main_thread = cf_thread_id() == rc_main_thread;
+	if (main_thread && !bgame_rc__subscribed(&bgame_rc_event_log)) { return; }
+
+	char text[RC_LOG_TEXT_MAX];
+	int len = snprintf(
+		text, sizeof(text),
+		"%s %.*s:%d %.*s",
+		level_names[ctx->level],
+		ctx->file.len, ctx->file.data,
+		ctx->line,
+		msg.len, msg.data
+	);
+	if (len >= (int)sizeof(text)) { len = (int)sizeof(text) - 1; }
+
+	if (main_thread && !rc_writing) {
+		rc_emit_log(text, len);
+		return;
+	}
+
+	for (int i = 0; i < len; ++i) {
+		if (text[i] == '\n') { text[i] = ' '; }
+	}
+	text[len++] = '\n';
+
+	rc_lock_log_queue();
+	if (rc_log_queue.len + len <= RC_LOG_QUEUE_MAX) {
+		memcpy(rc_log_queue.text + rc_log_queue.len, text, (size_t)len);
+		rc_log_queue.len += len;
+	} else {
+		++rc_log_queue.dropped;
+	}
+	rc_unlock_log_queue();
+}
+
+static void
+rc_flush_log_queue(void) {
+	static char lines[RC_LOG_QUEUE_MAX];
+
+	rc_lock_log_queue();
+	int len = rc_log_queue.len;
+	int dropped = rc_log_queue.dropped;
+	memcpy(lines, rc_log_queue.text, (size_t)len);
+	rc_log_queue.len = 0;
+	rc_log_queue.dropped = 0;
+	rc_unlock_log_queue();
+
+	int start = 0;
+	for (int i = 0; i < len; ++i) {
+		if (lines[i] != '\n') { continue; }
+
+		rc_emit_log(lines + start, i - start);
+		start = i + 1;
+	}
+
+	if (dropped > 0 && bgame_rc__subscribed(&bgame_rc_event_log)) {
+		BFMT_WARN(dropped, " log lines were dropped before they reached remote control");
+	}
+}
+
+static void
+rc_add_log_sink(void) {
+	atomic_store(&rc_log_enabled, true);
+	if (rc_log_sink_added) { return; }
+
+	rc_log_sink_added = true;
+	rc_main_thread = cf_thread_id();
+	if (blog_add_logger(BLOG_LEVEL_TRACE, rc_log_sink, NULL) < 0) {
+		BFMT_WARN("No logger is left for remote control: the log event is never sent");
+	}
+}
+
+static void
+rc_stop_log_sink(void) {
+	atomic_store(&rc_log_enabled, false);
+
+	rc_lock_log_queue();
+	rc_log_queue.len = 0;
+	rc_log_queue.dropped = 0;
+	rc_unlock_log_queue();
+}
+
+BGAME_AFTER_RELOAD(bgame_rc_events) {
+	if (rc == NULL) { return; }
+
+	if (rc_state_size != sizeof(rc_state_t)) {
+		BFMT_ERROR("The reload changed the layout of remote control's state: it is off until a restart");
+		rc = NULL;
+		return;
+	}
+
+	rc_resolve_events();
+	rc_add_log_sink();
 }
 
 const char*
@@ -321,6 +586,12 @@ rc_flush(rc_connection_t* connection) {
 static void
 rc_close_connection(rc_connection_t* connection) {
 	rc_cancel_call(connection);
+
+	uint32_t bit = UINT32_C(1) << (connection - rc->connections);
+	for (size_t i = 0; i < barray_len(rc->events); ++i) {
+		rc->events[i].subscribers &= ~bit;
+	}
+
 	bgame_rc_platform_close(connection->handle);
 	connection->handle = 0;
 	connection->eof = false;
@@ -446,12 +717,15 @@ bgame_rc_start(bgame_rc_options_t options) {
 	}
 
 	rc = bgame_zalloc(sizeof(rc_state_t), bgame_default_allocator);
+	rc_state_size = sizeof(rc_state_t);
 	rc->listener = listener;
 	rc->instance = instance;
 	memcpy(rc->identity, identity, sizeof(identity));
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc->connections[i].coro = bgame_zalloc(bco_mem_size(RC_CORO_STACK), bgame_default_allocator);
 	}
+	rc_resolve_events();
+	rc_add_log_sink();
 
 	BFMT_INFO("Remote control listening at ", (const char*)endpoint);
 	return true;
@@ -462,6 +736,7 @@ void
 bgame_rc_stop(void) {
 	if (rc == NULL) { return; }
 
+	rc_stop_log_sink();
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc_connection_t* connection = &rc->connections[i];
 		if (connection->handle != 0) { rc_close_connection(connection); }
@@ -469,6 +744,12 @@ bgame_rc_stop(void) {
 		barray_free(connection->result, bgame_default_allocator);
 		bgame_free(connection->coro, bgame_default_allocator);
 	}
+
+	for (size_t i = 0; i < barray_len(rc->events); ++i) {
+		barray_free(rc->events[i].retained, bgame_default_allocator);
+	}
+	barray_free(rc->events, bgame_default_allocator);
+	barray_free(rc->event_line, bgame_default_allocator);
 
 	bgame_rc_platform_close_listener(rc->listener);
 	bgame_free(rc, bgame_default_allocator);
@@ -478,6 +759,8 @@ bgame_rc_stop(void) {
 void
 bgame_rc_update(void) {
 	if (rc == NULL) { return; }
+
+	rc_flush_log_queue();
 
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc_connection_t* connection = &rc->connections[i];
@@ -513,8 +796,12 @@ void
 bgame_rc_before_reload(void) {
 	if (rc == NULL) { return; }
 
+	rc_flush_log_queue();
+	bgame_rc_emit(reload, "begin");
+
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc_connection_t* connection = &rc->connections[i];
+		if (connection->handle != 0) { rc_flush(connection); }
 		if (!connection->call.active || !connection->call.spawned) { continue; }
 
 		bco_reload_begin(connection->coro);
@@ -534,25 +821,100 @@ bgame_rc_after_reload(void) {
 			bgame_rc_err(call, "interrupted by a reload");
 		}
 	}
+
+	bgame_rc_emit(reload, "end");
+}
+
+static void
+rc_describe_command(bgame_rc_call_t* call, const bgame_rc_command_t* command) {
+	bgame_rc_print(
+		call,
+		command->name,
+		command->output == BGAME_RC_JSON ? " (json)" : "",
+		command->help != NULL ? " - " : "",
+		command->help != NULL ? command->help : ""
+	);
+}
+
+static void
+rc_describe_event(bgame_rc_call_t* call, const bgame_rc_event_t* event) {
+	bgame_rc_print(
+		call,
+		"! ", event->name,
+		event->output == BGAME_RC_JSON ? " (json)" : "",
+		event->retained ? " (retained)" : "",
+		event->help != NULL ? " - " : "",
+		event->help != NULL ? event->help : ""
+	);
 }
 
 static bgame_rc_status_t
 rc_help(bgame_rc_call_t* call) {
+	const char* name = bgame_rc_args(call);
+	if (name[0] != '\0') {
+		const bgame_rc_command_t* command = rc_find_command(name);
+		const bgame_rc_event_t* event = rc_find_event(name);
+		if (command == NULL && event == NULL) {
+			return bgame_rc_err(call, "unknown command or event: ", name);
+		}
+
+		if (command != NULL) {
+			rc_describe_command(call, command);
+			bgame_rc_print(call, "defined at ", bgame_project_file(command->file), ":", command->line);
+		}
+		if (event != NULL) {
+			rc_describe_event(call, event);
+			bgame_rc_print(call, "defined at ", bgame_project_file(event->file), ":", event->line);
+		}
+		return BGAME_RC_OK;
+	}
+
 	AUTOLIST_FOREACH(entry, bgame__rc_command_list) {
-		const bgame_rc_command_t* command = entry->value_addr;
-		bgame_rc_print(
-			call,
-			command->name,
-			command->output == BGAME_RC_JSON ? " (json)" : "",
-			command->help != NULL ? " - " : "",
-			command->help != NULL ? command->help : ""
-		);
+		rc_describe_command(call, entry->value_addr);
+	}
+
+	AUTOLIST_FOREACH(entry, bgame__rc_event_list) {
+		rc_describe_event(call, entry->value_addr);
 	}
 
 	return BGAME_RC_OK;
 }
 
 BGAME_RC_COMMAND(help,
-	.help = "List the commands",
+	.help = "help [<name>]: list the commands, then the events, which start with !, or say where one is defined",
 	.run = rc_help,
+);
+
+static bgame_rc_status_t
+rc_subscribe(bgame_rc_call_t* call) {
+	const bgame_rc_event_t* event = rc_find_event(bgame_rc_args(call));
+	if (event == NULL) { return bgame_rc_err(call, "unknown event: ", bgame_rc_args(call)); }
+
+	rc_connection_t* connection = call->connection;
+	rc_event_row_t* row = &rc->events[event->index];
+	row->subscribers |= UINT32_C(1) << (connection - rc->connections);
+	if (event->retained) {
+		rc_append(&connection->out, row->retained, barray_len(row->retained));
+	}
+
+	return BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(subscribe,
+	.help = "subscribe <event>: send the event's lines to this connection",
+	.run = rc_subscribe,
+);
+
+static bgame_rc_status_t
+rc_unsubscribe(bgame_rc_call_t* call) {
+	const bgame_rc_event_t* event = rc_find_event(bgame_rc_args(call));
+	if (event == NULL) { return bgame_rc_err(call, "unknown event: ", bgame_rc_args(call)); }
+
+	rc->events[event->index].subscribers &= ~(UINT32_C(1) << (call->connection - rc->connections));
+	return BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(unsubscribe,
+	.help = "unsubscribe <event>: stop sending the event's lines to this connection",
+	.run = rc_unsubscribe,
 );

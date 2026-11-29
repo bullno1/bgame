@@ -1,7 +1,17 @@
 # Remote control
 
 - `bgame_rc` (`<bgame/rc.h>`) is a line protocol for driving a running game from outside,
-  started on 2026-11-29 with the core only: `help` is its one command. The game starts
+  started on 2026-11-29. Which commands and events a game has, and what each takes or
+  sends, is asked of the running game with `help`, as a symbol's place is asked of
+  clangd: no note lists them, since the registrations in the running code are the list
+  and a copy of it goes stale with the next one. A note on a command or an event keeps
+  what its help line cannot say: why it is polled, what it is ordered with, what it
+  does across a reload. Both registration macros record their file and line, and `help
+  <name>` answers with them, the path relative to the project (`bgame_project_file`),
+  so the code of a command or the emit of an event is one read away from the
+  connection. The line is the registration's last, where the compiler puts `__LINE__`
+  for a macro call over several lines. A name that is both a command and an event gets
+  both answers. The game starts
   it when launched with `--rc`, or `--rc=<path>` for a socket at a path, and not
   otherwise. The app places every call, as with scenes: `bgame_rc_start` once
   (whether to is the app's decision, from an argument or the environment),
@@ -12,8 +22,9 @@
 - The protocol: one message is one line. A client sends a command's name and, after it,
   whatever the command reads as its arguments. Every line from the game says what it is:
   `| ` for a line of the running command's output, `ok` or `err` (a short value or the
-  reason may follow) for its end, `! ` for an event, of which the greeting is the only
-  one (`! hello <company>/<name> instance=<n> protocol=1`). The commands of one
+  reason may follow) for its end, `! ` for an event: the greeting every connection gets
+  (`! hello <company>/<name> instance=<n> protocol=1`) and the events it subscribed
+  to. The commands of one
   connection run one at a time in the order sent, so a reply needs no tag and a client
   may send several lines at once; doing two things at once is a second connection (four
   at most, a fifth waits to be accepted). Closing a connection cancels its command. A
@@ -39,6 +50,55 @@
   as an argument.
 - `bgame_rc_print` takes bfmt arguments and marks every line of the text; the value of
   an `ok` and the reason of an `err` are one line, a newline in them becomes a space.
+- An event is a registration too (`BGAME_RC_EVENT(name, .help, .output, .retained)`,
+  `BGAME_RC_DECLARE_EVENT(name)` for a header), named by token like a scene, so a
+  misspelled one does not compile. `bgame_rc_emit(name, ...)` takes bfmt arguments and
+  is one line, `! <name> <text>`, or `! <name>` without arguments; a newline in the text
+  becomes a space. It goes to the connections that sent `subscribe <name>`
+  (`unsubscribe <name>` ends it, closing does too, an unknown name is an `err`), and
+  with nobody subscribed the arguments are not evaluated; `bgame_rc_subscribed(name)`
+  is for a caller that prepares something costly first. Without a start it does
+  nothing. `help` lists the events after the commands, each behind `! `. An emit is for
+  the main thread only: it writes into the connections' buffers with no lock. A line
+  reaches the socket when `bgame_rc_update` flushes, so one emitted during the scene's
+  update leaves on the next frame.
+- `.retained = true` is for an event that says what a state is now: the channel keeps
+  the last line and `subscribe` sends it ahead of its `ok`, so a client that has read
+  the `ok` knows the state with no race against the next change. Such an event is
+  formatted on every emit, subscriber or not, and has nothing to send until its first
+  emit after the start.
+- An event line enters a connection's buffer whole. A command that emits between two
+  prints gets `| a`, `! e`, `| b`, which the line classes keep readable. What cannot
+  work is an emit while a line is being written, from a formatter of a
+  `bgame_rc_print` or of another emit: the emit has its own stream and line buffer and
+  asserts on it, instead of putting one line inside another. A formatter of
+  `bgame_rc_ok` / `bgame_rc_err` may emit, since the result is buffered apart.
+- The subscriptions and the retained lines are rows of the channel's state, keyed by a
+  copy of the event's name, because a registration is a module global and moves: its
+  `index` is written at the start and by bgame's own after-reload hook, which runs
+  before the app's `init` and the scenes' hooks, so whatever those emit finds its row.
+  A reload keeps every subscription; the row of an event the new module lacks stays,
+  unused. The size of that state is persisted beside its pointer: a reload that changes
+  it turns the channel off with an error (the listener stays bound until the restart)
+  instead of running the new code on the old allocation. A game running with `--rc`
+  took the reload that added the rows on 2026-11-29, before the check existed. A change
+  of layout that keeps the size is not caught.
+- What `help` does not say about bgame's own events. `log` is every line of
+  the log down to trace, from a blog logger added at the start and again after every
+  reload, since `bgame_log_init` sets blog up anew in each module (blog cannot remove
+  one, so a flag silences it after a stop). On the main thread with no line being
+  written it emits at once, which keeps a log line in order with the other events. A
+  line from another thread, or from a formatter while a print or an emit is being
+  written, goes into a fixed 16 KB queue under a spin lock, emptied by
+  `bgame_rc_update` and before a reload; past that lines are dropped and counted, and
+  one warning says how many. The logger formats with `snprintf` and never logs.
+  `reload` begins in `bgame_rc_before_reload`, pushed to the sockets
+  right there since no update runs until the new code is in, and ends last
+  in `bgame_rc_after_reload`, so the app's order of the hooks decides what a client
+  sees between the two. It is not retained: a wait on a reload count is still to be
+  written and is the wait without a race. `scene` is the name of the current scene
+  after every switch, push or pop has run its hooks, sent by the scene manager, and
+  retained.
 - The transport is behind `src/rc/internal.h`: listen, accept, read, write and close
   on an opaque handle, with the read telling a half close from a hang up. Linux
   (`src/rc/linux.c`) is a Unix socket: abstract and named `<company>/<name>/<index>`,
@@ -59,10 +119,17 @@
   it. The reload was checked in the real loader with the calls wired into `main.c`
   for the test: a coroutine parked at a `bco_at` went on in the new code 0.8 s after
   the edit with its variables intact, and one at a plain yield held the reload back,
-  with its line in the log, until it ended.
+  with its line in the log, until it ended. The events were checked the same two ways:
+  the driver with events and commands that emit (subscribing, two subscribers, the
+  retained line, an emit between prints, a closed connection's slot taken by a new one,
+  the log from the main thread, from another thread, from a formatter and past the
+  queue's size, a stop and a start), and the game with input pushed from a preloaded
+  library: `scene` on subscribe and on the new run, the log on a second connection,
+  the game's own event, and `reload` around a real reload with every subscription
+  still served after it.
 - Not there yet: the Windows transport, every command that does
-  something (injected input, a screenshot, waits, the console), events other than the
-  greeting, a timeout for a command that never ends, and commands that know their scene
+  something (injected input, a screenshot, waits, the console), a wait on a reload
+  count, a timeout for a command that never ends, and commands that know their scene
   so that a scene's exit cancels them. Two findings for those: CF builds its key and
   mouse state from SDL events alone, so `SDL_PushEvent` drives the real bindings (a
   press and its release in separate frames, the modifiers in the event, the window's

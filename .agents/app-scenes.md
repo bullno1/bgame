@@ -46,6 +46,10 @@
   `RUNNING` and `CLEANING_UP` around `update` and `cleanup`. bgame sets it in the module
   around every call, so the loader reaches `init` and `cleanup` through the interface's
   wrappers, never the app struct; `main.c` guards the one-time CF setup with it.
+- A coroutine's header includes `<bgame/bco.h>`, never `<bco.h>`: bgame's sets bco's
+  wrapper, which is applied where a coroutine is spawned, to `BSFN` before the first
+  include. A unit that gets the plain header first and bgame's later, through
+  `<bgame/rc.h>` for one, fails on the wrapper's redefinition.
 - `BGAME_SCOPE(enter, exit)` is a one-iteration loop keyed on `__LINE__`. Two on one line collide.
   Leave one early with `continue`, which runs the exit; `break` skips it. The same holds
   for `BUI`, whose close is the loop's increment: a `break` leaves the element open.

@@ -2,6 +2,7 @@
 #include <bgame/reloadable.h>
 #include <bgame/allocator.h>
 #include <bgame/allocator/frame.h>
+#include <bgame/rc.h>
 #include <cute_string.h>
 #include <cute_app.h>
 #include <bfmt_log.h>
@@ -32,6 +33,11 @@ AUTOLIST_DEFINE(bgame_scene_list)
 AUTOLIST_DEFINE(bgame_scene_var_list)
 
 BGAME_SCENE(bgame__empty) = { 0 };
+
+BGAME_RC_EVENT(scene,
+	.help = "The name of the current scene, after every change of it",
+	.retained = true,
+);
 
 static struct {
 	// Index of the current scene in the scene stack
@@ -299,6 +305,10 @@ bgame_scene_update_internal(bool run_update) {
 				current_scene.def->resume();
 			}
 		} break;
+	}
+
+	if (bgame_scene_mgr.scene_op != BGAME_RUN_SCENE) {
+		bgame_rc_emit(scene, current_scene.name);
 	}
 
 	// Clear pending op

@@ -30,6 +30,8 @@ typedef struct bgame_rc_call_s bgame_rc_call_t;
 typedef struct bgame_rc_command_s {
 	const char* name;
 	const char* help;
+	const char* file;
+	int line;
 	bgame_rc_output_t output;
 	bgame_rc_status_t (*run)(bgame_rc_call_t* call);
 } bgame_rc_command_t;
@@ -42,8 +44,37 @@ typedef struct bgame_rc_command_s {
 		BCONCAT(bgame_rc_command_, NAME) \
 	) = { \
 		.name = BSTRINGIFY(NAME), \
+		.file = __FILE__, \
+		.line = __LINE__, \
 		__VA_ARGS__ \
 	}
+
+typedef struct bgame_rc_event_s {
+	const char* name;
+	const char* help;
+	const char* file;
+	int line;
+	bgame_rc_output_t output;
+	bool retained;
+	int index;
+} bgame_rc_event_t;
+
+#define BGAME_RC_EVENT(NAME, ...) \
+	AUTOLIST_ENTRY_EX( \
+		bgame__rc_event_list, \
+		bgame_rc_event_t, \
+		NAME, \
+		BCONCAT(bgame_rc_event_, NAME) \
+	) = { \
+		.name = BSTRINGIFY(NAME), \
+		.file = __FILE__, \
+		.line = __LINE__, \
+		.index = -1, \
+		__VA_ARGS__ \
+	}
+
+#define BGAME_RC_DECLARE_EVENT(NAME) \
+	extern bgame_rc_event_t BCONCAT(bgame_rc_event_, NAME)
 
 bool
 bgame_rc_start(bgame_rc_options_t options);
@@ -90,6 +121,16 @@ bgame_rc_state(bgame_rc_call_t* call, size_t size);
 #define bgame_rc_spawn(CALL, CORO, ...) \
 	bco_spawn(bgame_rc__coro(CALL), CORO, (CALL) __VA_OPT__(,) __VA_ARGS__)
 
+#define bgame_rc_subscribed(NAME) \
+	bgame_rc__subscribed(&BCONCAT(bgame_rc_event_, NAME))
+
+#define bgame_rc_emit(NAME, ...) \
+	((void)(bgame_rc__begin_event(&BCONCAT(bgame_rc_event_, NAME)) && ( \
+		__VA_OPT__(bfmt_print(bgame_rc__event_stream(), __VA_ARGS__),) \
+		bgame_rc__end_event(&BCONCAT(bgame_rc_event_, NAME)), \
+		true \
+	)))
+
 bfmt_stream_t*
 bgame_rc__begin_output(bgame_rc_call_t* call);
 
@@ -104,5 +145,17 @@ bgame_rc__finish(bgame_rc_call_t* call, bgame_rc_status_t status);
 
 bco_t*
 bgame_rc__coro(bgame_rc_call_t* call);
+
+bool
+bgame_rc__subscribed(const bgame_rc_event_t* event);
+
+bool
+bgame_rc__begin_event(const bgame_rc_event_t* event);
+
+bfmt_stream_t*
+bgame_rc__event_stream(void);
+
+void
+bgame_rc__end_event(const bgame_rc_event_t* event);
 
 #endif
