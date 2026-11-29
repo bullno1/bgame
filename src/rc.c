@@ -8,6 +8,7 @@
 #include <cute_defines.h>
 #include <cute_c_runtime.h>
 #include <cute_multithreading.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -50,6 +51,7 @@ struct rc_connection_s {
 	bgame_rc_handle_t handle;
 	bool eof;
 	bool skipping;
+	int timeout;
 	int in_len;
 	char in[RC_LINE_MAX];
 	barray(char) out;
@@ -492,6 +494,19 @@ rc_begin_call(rc_connection_t* connection) {
 }
 
 static void
+rc_check_timeout(rc_connection_t* connection) {
+	bgame_rc_call_t* call = &connection->call;
+	++call->frame;
+	if (connection->timeout == 0 || call->frame < connection->timeout) { return; }
+
+	rc_cancel_call(connection);
+	if (!call->has_result) {
+		bgame_rc_err(call, "timed out after ", connection->timeout, " frames");
+	}
+	rc_end_call(connection, call->result);
+}
+
+static void
 rc_step_call(rc_connection_t* connection) {
 	bgame_rc_call_t* call = &connection->call;
 
@@ -517,7 +532,7 @@ rc_step_call(rc_connection_t* connection) {
 		bgame_rc_status_t status = command->run(call);
 		if (!call->spawned) {
 			if (status == BGAME_RC_PENDING) {
-				++call->frame;
+				rc_check_timeout(connection);
 			} else {
 				rc_end_call(connection, status);
 			}
@@ -528,7 +543,7 @@ rc_step_call(rc_connection_t* connection) {
 	if (bco_resume(connection->coro) == BCO_TERMINATED) {
 		rc_end_call(connection, call->has_result ? call->result : BGAME_RC_OK);
 	} else {
-		++call->frame;
+		rc_check_timeout(connection);
 	}
 }
 
@@ -628,6 +643,7 @@ rc_close_connection(rc_connection_t* connection) {
 	connection->handle = 0;
 	connection->eof = false;
 	connection->skipping = false;
+	connection->timeout = 0;
 	connection->in_len = 0;
 	connection->out_sent = 0;
 	barray_clear(connection->out);
@@ -933,6 +949,29 @@ rc_wait(bgame_rc_call_t* call) {
 BGAME_RC_COMMAND(wait,
 	.help = "wait <frames>: answer after that many frames",
 	.run = rc_wait,
+);
+
+static bgame_rc_status_t
+rc_timeout(bgame_rc_call_t* call) {
+	rc_connection_t* connection = call->connection;
+	const char* text = bgame_rc_args(call);
+	if (text[0] != '\0') {
+		char* end;
+		long frames = strtol(text, &end, 10);
+		if (end == text || *end != '\0' || frames < 0 || frames > INT_MAX) {
+			return bgame_rc_err(call, "usage: timeout [<frames>]");
+		}
+
+		connection->timeout = (int)frames;
+	}
+
+	return bgame_rc_ok(call, connection->timeout);
+}
+
+BGAME_RC_COMMAND(timeout,
+	.help = "timeout [<frames>]: end every later command of this connection that is still pending "
+		"after that many frames with an err, 0 for no limit, and answer with the limit",
+	.run = rc_timeout,
 );
 
 static bgame_rc_status_t

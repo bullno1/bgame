@@ -74,6 +74,29 @@
   module's. `bgame_rc_update` runs before the scene's update, so a scoped command sent
   right behind the input that changes the scene is still refused, for a frame or more:
   the retained `scene` event is the wait.
+- A connection can limit its commands: `timeout <frames>` sets the limit, 0 removes it,
+  and a command still pending after that many frames, the count `bgame_rc_frame` gives
+  it, is cancelled as a closed connection cancels it, cleanup section and all, and
+  answered `err timed out after <n> frames`. A result it had already given is kept. The
+  limit is the connection's, not a command's and not the channel's: a script sets it
+  once, a second connection waits as long as it likes, and no command carries a limit
+  of its own for the case that it never ends (the input commands keep theirs, which is
+  shorter and names the key that was not seen). There is none until one is set, so a
+  long `wait` is what it was; once set nothing is exempt, a `wait` longer than the limit
+  included. It is counted in frames like every other number here: a limit can only fire
+  in an update, so a clock would add nothing while the game runs, and one in seconds
+  would end every pending command of a game held in a debugger the moment it went on.
+  It also lets go of a reload that a coroutine parked at a plain yield holds back. The
+  limit is in the channel's state, so it lives through a reload, and is zeroed when the
+  connection closes, since the next one takes the slot. Adding it on 2026-11-30 changed
+  that state's size, and a game running with `--rc` then turned its channel off at the
+  reload, as the check on the size intends. Checked that day in the driver (the limit
+  set, asked and refused, a polled command and a coroutine one frame under it and at
+  it, the cleanup section, a result given early, lines queued behind the ended call, a
+  scene's end coming first, a limit of one frame, a second connection without one, a
+  closed connection's slot starting without one) and in the game: a wait behind an open
+  modal ended after 120 frames with the game going on, taps and a screenshot under the
+  limit untouched, and the limit still there and still working after a real reload.
 - Checked on 2026-11-29 the same two ways. The driver, with two scenes and commands of
   each: the refusal of both kinds of command, a polled call and a coroutine ended by a
   switch, a push (the cleanup section before the `suspend` hook), a pop, a restart of
@@ -205,7 +228,9 @@
 - An input lands when the app is ready for it, like a person's: the game keeps a press
   for 0.2 s, and a tap sent while it still played a turn or started a run was dropped
   (seen twice in some twenty taps on 2026-11-29). A wait on the game being idle is the
-  remedy and is not written; a wait of some frames is the stopgap.
+  remedy, and it is the game's to write, as a command of the scene that reads the
+  input, since only that scene knows when it does; the game has one. A wait of some
+  frames is the stopgap for an app without it.
 - Why the waits: until 2026-11-29 a tap released a frame after its press, and a frame
   apart is not a pump apart. CF pumps the events and updates the
   bindings in its update callback, which `cf_update_time` calls once per fixed step for
@@ -272,6 +297,6 @@
   line, depths agreeing with the counts, the hovered mark following the pointer and
   the focused one the keys, and a click aimed at the box of the element named New Game
   starting a run.
-- Not there yet: the Windows transport, the console, waits on the game, on a scene by
-  name and on a reload count, a timeout for a command that never ends, and an event
-  that knows its scene, so that its retained line does not outlive the scene.
+- Not there yet: the Windows transport, the console, waits on a scene by name and on
+  a reload count, and an event that knows its scene, so that its retained line does not
+  outlive the scene.
