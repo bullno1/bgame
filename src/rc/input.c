@@ -12,6 +12,7 @@
 
 #define RC_CHORD_MAX 8
 #define RC_NAME_MAX 32
+#define RC_ACK_FRAMES 120
 
 typedef struct {
 	const char* name;
@@ -20,6 +21,7 @@ typedef struct {
 
 typedef struct {
 	int count;
+	int cf_keys[RC_CHORD_MAX];
 	SDL_Scancode keys[RC_CHORD_MAX];
 	SDL_Keymod mods[RC_CHORD_MAX];
 	bool pressed[RC_CHORD_MAX];
@@ -27,6 +29,7 @@ typedef struct {
 
 typedef struct {
 	Uint8 button;
+	int cf_button;
 	bool pressed;
 } rc_click_t;
 
@@ -336,6 +339,7 @@ rc_parse_chord(bgame_rc_call_t* call, const char* usage, rc_chord_t* chord) {
 			bgame_rc_err(call, "more than ", RC_CHORD_MAX, " keys");
 			return false;
 		}
+		chord->cf_keys[chord->count] = key;
 		chord->keys[chord->count] = scancode;
 		chord->mods[chord->count] = mods;
 		++chord->count;
@@ -368,16 +372,65 @@ rc_chord_of(bgame_rc_call_t* call) {
 	return bgame_rc_state(call, sizeof(rc_chord_t));
 }
 
+static bool
+rc_chord_key_down(const rc_chord_t* chord, int index) {
+	return cf_key_down((CF_KeyButton)chord->cf_keys[index]);
+}
+
+static bool
+rc_chord_released(const rc_chord_t* chord) {
+	for (int i = 0; i < chord->count; ++i) {
+		if (chord->pressed[i] && rc_chord_key_down(chord, i)) { return false; }
+	}
+
+	return true;
+}
+
+static const char*
+rc_key_name(int key) {
+	size_t index = 0;
+	while (rc_key_names[index].value != key) {
+		++index;
+		CF_ASSERT(index < sizeof(rc_key_names) / sizeof(rc_key_names[0]));
+	}
+
+	return rc_key_names[index].name + sizeof(rc_key_prefix) - 1;
+}
+
 bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
 	bco_vars(
 		int next;
+		int deadline;
 	)
-	bco_yield_points(DOWN)
+	bco_yield_points(DOWN, UP)
 	bco_begin
 
 	for (bco_var(next) = 0; bco_var(next) < rc_chord_of(bco_arg(call))->count; ++bco_var(next)) {
 		rc_press_key(rc_chord_of(bco_arg(call)), bco_var(next));
-		bco_at(DOWN) bco_yield();
+		bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+		bco_at(DOWN) bco_wait_until(
+			rc_chord_key_down(rc_chord_of(bco_arg(call)), bco_var(next))
+			|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		);
+		if (!rc_chord_key_down(rc_chord_of(bco_arg(call)), bco_var(next))) {
+			bgame_rc_err(
+				bco_arg(call),
+				"the app never saw ",
+				rc_key_name(rc_chord_of(bco_arg(call))->cf_keys[bco_var(next)]),
+				" down"
+			);
+			bco_return();
+		}
+	}
+
+	rc_release_chord(rc_chord_of(bco_arg(call)), true);
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+	bco_at(UP) bco_wait_until(
+		rc_chord_released(rc_chord_of(bco_arg(call)))
+		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+	);
+	if (!rc_chord_released(rc_chord_of(bco_arg(call)))) {
+		bgame_rc_err(bco_arg(call), "the app never saw the keys released");
 	}
 
 	bco_end
@@ -394,8 +447,9 @@ rc_key(bgame_rc_call_t* call) {
 }
 
 BGAME_RC_COMMAND(key,
-	.help = "key <key>[+<key>...]: press the keys in order, a frame apart, and release them together "
-		"on the frame after the last. A key is the <name> of CF_KEY_<name> in any case: w, space, lctrl+w",
+	.help = "key <key>[+<key>...]: press the keys in order, each once the app has seen the one before "
+		"down, release them together and answer once it has seen them up. A key is the <name> of "
+		"CF_KEY_<name> in any case: w, space, lctrl+w",
 	.run = rc_key,
 );
 
@@ -465,18 +519,50 @@ BGAME_RC_COMMAND(pointer,
 	.run = rc_pointer,
 );
 
+static rc_click_t*
+rc_click_of(bgame_rc_call_t* call) {
+	return bgame_rc_state(call, sizeof(rc_click_t));
+}
+
+static bool
+rc_click_down(const rc_click_t* click) {
+	return cf_mouse_down((CF_MouseButton)click->cf_button);
+}
+
 bco_static(void, rc_click_button, bgame_rc_call_t* call) {
-	bco_yield_points(DOWN)
+	bco_vars(
+		int deadline;
+	)
+	bco_yield_points(DOWN, UP)
 	bco_begin
 
-	rc_push_button(((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->button, true);
-	((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->pressed = true;
-	bco_at(DOWN) bco_yield();
+	rc_push_button(rc_click_of(bco_arg(call))->button, true);
+	rc_click_of(bco_arg(call))->pressed = true;
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+	bco_at(DOWN) bco_wait_until(
+		rc_click_down(rc_click_of(bco_arg(call)))
+		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+	);
+	if (!rc_click_down(rc_click_of(bco_arg(call)))) {
+		bgame_rc_err(bco_arg(call), "the app never saw the button down");
+		bco_return();
+	}
+
+	rc_push_button(rc_click_of(bco_arg(call))->button, false);
+	rc_click_of(bco_arg(call))->pressed = false;
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+	bco_at(UP) bco_wait_until(
+		!rc_click_down(rc_click_of(bco_arg(call)))
+		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+	);
+	if (rc_click_down(rc_click_of(bco_arg(call)))) {
+		bgame_rc_err(bco_arg(call), "the app never saw the button released");
+	}
 
 	bco_end
 
-	if (((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->pressed) {
-		rc_push_button(((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->button, false);
+	if (rc_click_of(bco_arg(call))->pressed) {
+		rc_push_button(rc_click_of(bco_arg(call))->button, false);
 	}
 }
 
@@ -492,14 +578,16 @@ rc_click(bgame_rc_call_t* call) {
 	Uint8 sdl_button = known ? rc_sdl_button(button) : 0;
 	if (sdl_button == 0) { return bgame_rc_err(call, "unknown button: ", name); }
 
-	rc_click_t* click = bgame_rc_state(call, sizeof(rc_click_t));
+	rc_click_t* click = rc_click_of(call);
 	click->button = sdl_button;
+	click->cf_button = button;
 	bgame_rc_spawn(call, rc_click_button);
 	return BGAME_RC_PENDING;
 }
 
 BGAME_RC_COMMAND(click,
-	.help = "click [<button>]: press a mouse button at the pointer and release it on the next frame. "
-		"A button is the <name> of CF_MOUSE_BUTTON_<name> in any case, left without one",
+	.help = "click [<button>]: press a mouse button at the pointer, release it once the app has seen it "
+		"down and answer once it has seen it up. A button is the <name> of CF_MOUSE_BUTTON_<name> in "
+		"any case, left without one",
 	.run = rc_click,
 );
