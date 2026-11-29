@@ -98,9 +98,9 @@ project's. They show a rule at work and how it was checked; none of it is part o
   listener, what a reload keeps.
 - `.agents/shaders.md`: writing or including GLSL: `bgame-shaderc`, the shared varying and
   uniform declarations, the shader language server, `glslangValidator`.
-- `.agents/rc.md`: the remote control channel (`--rc`): the protocol, commands, events and
-  the log sent as one, injected keys and mouse, the screenshot, the dump of the UI tree, a coroutine
-  command across a reload, the transport.
+- `.agents/rc.md`: the remote control channel (`--rc`): the protocol, commands, a command
+  of one scene, events and the log sent as one, injected keys and mouse, the screenshot,
+  the dump of the UI tree, a coroutine command across a reload, the transport.
 
 ## Keeping the notes
 

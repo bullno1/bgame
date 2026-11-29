@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+struct bgame_scene_s;
+
 typedef uintptr_t bgame_rc_handle_t;
 
 typedef enum {
@@ -20,6 +22,9 @@ typedef enum {
 #else
 #	define BGAME_RC_SUPPORTED 0
 #endif
+
+void
+bgame_rc_cancel_scene_calls(const struct bgame_scene_s* scene, const char* reason);
 
 #if BGAME_RC_SUPPORTED
 

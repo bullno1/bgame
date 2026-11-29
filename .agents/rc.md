@@ -48,6 +48,43 @@
 - Its state is on the heap with only the pointer persisted: a persisted static is copied
   into the new module's variable, so its address moves, and a coroutine holds its call
   as an argument.
+- A command of one scene is `BGAME_RC_SCENE_COMMAND(scene, name, ...)`, the scene named
+  by token, so one that is misspelled, or not declared in the unit, does not compile;
+  in the scene's own file it is `SCENE_RC_COMMAND(name, ...)` of `<bgame/utils.h>`,
+  named so because a game may have commands of another kind, a console's. It
+  runs only while that scene is the current one: sent in any other it is answered `err
+  not in scene <its scene>: <the current one>`, so its code reads the scene's variables
+  and argument with no guard of its own. The scene is a condition, not a namespace:
+  the names stay one flat list, and `help` shows every command, a scoped one with
+  `(scene <name>)` behind its name, whether it can run now or not, since a client reads
+  the list once and as a rule at a menu. Current, and not merely in the stack: a
+  suspended scene does not update, so a wait on it would never end, and a coroutine
+  parked at a plain yield would hold a reload back for as long as the scene above it
+  stays.
+- A scoped call in flight is ended by the scene manager, before the scene's `cleanup`
+  and before its `suspend`, with `err scene <name> ended` or `suspended`. It is not left
+  to a comparison on rc's next update for two reasons: a coroutine's cleanup section
+  has to run while the scene's state is alive, and a scene restarted or switched to
+  itself has the same name before and after with all of its state replaced. A result
+  the coroutine had already given is kept. The reply is written during the scene's
+  update, ahead of the `scene` event of the same change, and both leave on the next
+  flush; the connection's next line then runs as after any reply. Which calls are a
+  scene's is read from the registration by the call's name, as the command is on every
+  step, so a reload has nothing to carry: the definitions compared are both the new
+  module's. `bgame_rc_update` runs before the scene's update, so a scoped command sent
+  right behind the input that changes the scene is still refused, for a frame or more:
+  the retained `scene` event is the wait.
+- Checked on 2026-11-29 the same two ways. The driver, with two scenes and commands of
+  each: the refusal of both kinds of command, a polled call and a coroutine ended by a
+  switch, a push (the cleanup section before the `suspend` hook), a pop, a restart of
+  the same scene (the cleanup section with the old state alive) and an unwind to a
+  scene lower in the stack, two connections at once, lines queued behind the ended
+  call, an unscoped call living through a switch, a result given early, and a closed
+  connection and a stop still cleaning up. The game, with commands of the menu and of
+  the dungeon added for the test: the menu's call ended by the push that starts a run,
+  a coroutine parked in the dungeon silent across a real reload, the scopes still
+  matching in the new code, and that coroutine ended by a pop with the world still
+  there in its cleanup section.
 - `bgame_rc_print` takes bfmt arguments and marks every line of the text; the value of
   an `ok` and the reason of an `err` are one line, a newline in them becomes a space.
 - An event is a registration too (`BGAME_RC_EVENT(name, .help, .output, .retained)`,
@@ -235,6 +272,6 @@
   line, depths agreeing with the counts, the hovered mark following the pointer and
   the focused one the keys, and a click aimed at the box of the element named New Game
   starting a run.
-- Not there yet: the Windows transport, the console, waits on the game
-  and on a reload count, a timeout for a command that never ends, and commands that
-  know their scene so that a scene's exit cancels them.
+- Not there yet: the Windows transport, the console, waits on the game, on a scene by
+  name and on a reload count, a timeout for a command that never ends, and an event
+  that knows its scene, so that its retained line does not outlive the scene.

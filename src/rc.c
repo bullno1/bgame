@@ -502,6 +502,17 @@ rc_step_call(rc_connection_t* connection) {
 			return;
 		}
 
+		if (command->scene.def != NULL) {
+			bgame_scene_reg_t current = bgame_current_scene();
+			if (current.def != command->scene.def) {
+				rc_end_call(
+					connection,
+					bgame_rc_err(call, "not in scene ", command->scene.name, ": ", current.name)
+				);
+				return;
+			}
+		}
+
 		CF_ASSERT(command->run != NULL);
 		bgame_rc_status_t status = command->run(call);
 		if (!call->spawned) {
@@ -518,6 +529,26 @@ rc_step_call(rc_connection_t* connection) {
 		rc_end_call(connection, call->has_result ? call->result : BGAME_RC_OK);
 	} else {
 		++call->frame;
+	}
+}
+
+void
+bgame_rc_cancel_scene_calls(const bgame_scene_def_t* scene, const char* reason) {
+	if (rc == NULL) { return; }
+
+	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
+		rc_connection_t* connection = &rc->connections[i];
+		bgame_rc_call_t* call = &connection->call;
+		if (!call->active) { continue; }
+
+		const bgame_rc_command_t* command = rc_find_command(call->line);
+		if (command == NULL || command->scene.def != scene) { continue; }
+
+		rc_cancel_call(connection);
+		if (!call->has_result) {
+			bgame_rc_err(call, "scene ", command->scene.name, " ", reason);
+		}
+		rc_end_call(connection, call->result);
 	}
 }
 
@@ -831,6 +862,9 @@ rc_describe_command(bgame_rc_call_t* call, const bgame_rc_command_t* command) {
 	bgame_rc_print(
 		call,
 		command->name,
+		command->scene.def != NULL ? " (scene " : "",
+		command->scene.def != NULL ? command->scene.name : "",
+		command->scene.def != NULL ? ")" : "",
 		command->output == BGAME_RC_JSON ? " (json)" : "",
 		command->help != NULL ? " - " : "",
 		command->help != NULL ? command->help : ""

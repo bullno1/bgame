@@ -3,6 +3,7 @@
 #include <bgame/allocator.h>
 #include <bgame/allocator/frame.h>
 #include <bgame/rc.h>
+#include "rc/internal.h"
 #include <cute_string.h>
 #include <cute_app.h>
 #include <bfmt_log.h>
@@ -129,6 +130,7 @@ bgame_find_scene_in_stack(const char* name) {
 
 static void
 bgame_cleanup_scene(bgame_scene_reg_t scene) {
+	bgame_rc_cancel_scene_calls(scene.def, "ended");
 	if (scene.def->cleanup != NULL) {
 		BLOG_INFO("Cleaning up scene `%s`", scene.name);
 		bgame_scene_mgr.scene_state = BGAME_SCENE_CLEANING_UP;
@@ -264,6 +266,7 @@ bgame_scene_update_internal(bool run_update) {
 		} break;
 		case BGAME_PUSH_SCENE: {
 			// Suspend previous scene
+			bgame_rc_cancel_scene_calls(current_scene.def, "suspended");
 			if (current_scene.def->suspend != NULL) {
 				BLOG_INFO("Suspending scene `%s`", current_entry->name);
 				bgame_scene_mgr.scene_state = BGAME_SCENE_SUSPENDING;

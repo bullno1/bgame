@@ -7,6 +7,7 @@
 #include <bmacro.h>
 #include <bfmt.h>
 #include <bgame/bco.h>
+#include <bgame/scene.h>
 
 #define BGAME_RC_PROTOCOL 1
 
@@ -33,6 +34,7 @@ typedef struct bgame_rc_command_s {
 	const char* file;
 	int line;
 	bgame_rc_output_t output;
+	bgame_scene_reg_t scene;
 	bgame_rc_status_t (*run)(bgame_rc_call_t* call);
 } bgame_rc_command_t;
 
@@ -48,6 +50,13 @@ typedef struct bgame_rc_command_s {
 		.line = __LINE__, \
 		__VA_ARGS__ \
 	}
+
+#define BGAME_RC_SCENE_COMMAND(SCENE, NAME, ...) \
+	BGAME_RC_COMMAND( \
+		NAME, \
+		.scene = { .name = BSTRINGIFY(SCENE), .def = &BCONCAT(bgame_scene_, SCENE) }, \
+		__VA_ARGS__ \
+	)
 
 typedef struct bgame_rc_event_s {
 	const char* name;

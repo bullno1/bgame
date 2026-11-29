@@ -27,7 +27,8 @@
 ## bgame scenes and hot reload
 
 - A scene file sets `#define BGAME_SCENE_NAME name` before `#include <bgame/utils.h>`, which
-  gives `SCENE { ... }`, `SCENE_VAR(type, name)`, and a file-scope `scene_allocator`.
+  gives `SCENE { ... }`, `SCENE_VAR(type, name)`, a file-scope `scene_allocator`, and
+  `SCENE_RC_COMMAND(name, ...)`, a remote control command of the scene (`rc.md`).
 - `SCENE_VAR` persists across hot reload and is zeroed when the scene exits. `BGAME_VAR` persists
   and is never zeroed. A plain `static` resets on every reload; the scene uses that deliberately
   for `should_rebuild_dungeon`.
