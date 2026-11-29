@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.24)
 project(bgame)
 
 # First: the shaders below are compiled with it.
@@ -44,6 +44,7 @@ set(SOURCES
 	"src/draw.c"
 	"src/draw/gen/sprite_tiled_shd.h"
 	"src/rc.c"
+	"src/rc/input.c"
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

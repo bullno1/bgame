@@ -8,11 +8,11 @@ so the game runs for real inside a headless compositor of the agent's own: `west
 `WAYLAND_DISPLAY=<name> SDL_VIDEODRIVER=wayland` from the project root, and
 `weston-screenshooter` under the same `WAYLAND_DISPLAY` for a picture (it comes out flipped
 vertically; only tried with the compositor started with `--debug`). Nothing can inject input
-there from outside (no uinput, no Xwayland for `xdotool`), so what needs a press, a stick or a
-click is driven from inside the process: by synthetic SDL events pushed from a preloaded
-library, which needs no change to the sources (see `rc.md`), by a temporary hook behind an
-environment variable, removed afterwards, or it is handed to the user with an explicit
-checklist. The loader's output is block buffered when it goes to a file, so run it under
+there from outside (no uinput, no Xwayland for `xdotool`), so a press or a click is sent
+over the remote control channel (`rc.md`: start the game with `--rc=<path>` and ask it
+for `help`), which pushes synthetic SDL events from inside the process. What it has no
+command for yet, a stick above all, is driven by a temporary hook behind an environment
+variable, removed afterwards, or handed to the user with an explicit checklist. The loader's output is block buffered when it goes to a file, so run it under
 `stdbuf -oL` to read the log while it runs. Stop the compositor by process name (`pkill -x
 weston`): `pkill -f` on its command line also kills the shell that runs it. UI logic alone can
 be driven without a window by linking the composite's sources against `libbgame.a` and

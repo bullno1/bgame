@@ -127,13 +127,46 @@
   library: `scene` on subscribe and on the new run, the log on a second connection,
   the game's own event, and `reload` around a real reload with every subscription
   still served after it.
-- Not there yet: the Windows transport, every command that does
-  something (injected input, a screenshot, waits, the console), a wait on a reload
-  count, a timeout for a command that never ends, and commands that know their scene
-  so that a scene's exit cancels them. Two findings for those: CF builds its key and
-  mouse state from SDL events alone, so `SDL_PushEvent` drives the real bindings (a
-  press and its release in separate frames, the modifiers in the event, the window's
-  id for dear imgui; tried from a preloaded library on 2026-11-29, mouse and keyboard
-  only); and a readback of the app canvas at the top of a frame is the finished
+- Injected input is a unit of registrations, `src/rc/input.c`, on rc's public API alone
+  and with no header: it is in every app because `add_bgame_app` links bgame whole. An
+  input is a synthetic SDL event through `SDL_PushEvent`, which is the whole of it,
+  since CF builds its key and mouse state from SDL events alone and dear imgui gets the
+  same events (it checks the window's id, so every event carries it). CF takes the key
+  from the scancode and the `mod` of the event, so the unit tracks the modifiers it
+  holds and puts them in every key event. `bgame_rc_update` runs before the scene's
+  update, whose `cf_app_update` pumps the events, so an input is seen in the frame of
+  its command. SDL's own polled state (`SDL_GetKeyboardState`) is not touched by a
+  pushed event; nothing reads it.
+- A key is named as CF names it, the table generated from `CF_KEY_BUTTON_DEFS` (and
+  `CF_MOUSE_BUTTON_DEFS` for a button), so no name is spelled in bgame. What CF does not
+  give is the way back to SDL: its map from an SDL keycode to its own number is a static
+  function of `cute_input.cpp`, so the unit has a copy of it turned around, each `case`
+  with its two sides swapped, to be redone when CF's key list changes. The copy tests
+  the `case`s before the pass-through of everything below 127, the other way round from
+  CF, because CF's own numbers 123 to 126 (caps lock, F1 to F3) sit inside that range.
+  `SDL_GetScancodeFromKey` then answers the scancode of the current layout.
+- A press and its release must reach CF in different frames, since it overwrites the
+  state within one pump, so a tap and a click are coroutines that end a frame later, and
+  their release is in the cleanup section: a tap cut short by a closing connection still
+  releases, which a polled command, never told of its cancel, could not do. A chord is
+  pressed one key a frame, in order, and released together: with the modifier and the
+  key down in the same frame the game's mode on the held modifier never saw the key,
+  as no hand would do it. What a command pressed is remembered across a reload, so a
+  hold is not pressed twice, a tap of a held key leaves it down, and one command lets
+  go of everything a dead client left held; rc has no notice of a closed connection for
+  a command that has ended and was not given one for this.
+- An input lands when the app is ready for it, like a person's: the game keeps a press
+  for 0.2 s, and a tap sent while it still played a turn or started a run was dropped
+  (seen twice in some twenty taps on 2026-11-29). A wait on the game being idle is the
+  remedy and is not written; a wait of some frames is the stopgap.
+- Checked in the game with these commands alone, no preloaded library: a pointer move
+  and a click started a run, taps passed turns, a held modifier or a chord then return
+  used a skill, a movement key moved the player, a chord of four took five frames, and
+  a chord cancelled by its connection closing left its first key free to be pressed
+  again. Not tried: relative mouse mode (free look, the radial's grab), a gamepad, text.
+- Not there yet: the Windows transport, a screenshot, the console, waits on the game
+  and on a reload count, a timeout for a command that never ends, and commands that
+  know their scene so that a scene's exit cancels them. One finding for the
+  screenshot: a readback of the app canvas at the top of a frame is the finished
   previous frame, without dear imgui, which CF draws after the blit (read from the
   source, not run).

@@ -1,0 +1,505 @@
+#include <bgame/rc.h>
+#include <bgame/reloadable.h>
+#include <cute_app.h>
+#include <cute_input.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_video.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define RC_CHORD_MAX 8
+#define RC_NAME_MAX 32
+
+typedef struct {
+	const char* name;
+	int value;
+} rc_name_t;
+
+typedef struct {
+	int count;
+	SDL_Scancode keys[RC_CHORD_MAX];
+	SDL_Keymod mods[RC_CHORD_MAX];
+	bool pressed[RC_CHORD_MAX];
+} rc_chord_t;
+
+typedef struct {
+	Uint8 button;
+	bool pressed;
+} rc_click_t;
+
+typedef struct {
+	SDL_Keymod mods;
+	float x;
+	float y;
+	bool keys[SDL_SCANCODE_COUNT];
+} rc_input_t;
+
+#define CF_ENUM(K, V) { #K, CF_##K },
+static const rc_name_t rc_key_names[] = { CF_KEY_BUTTON_DEFS };
+static const rc_name_t rc_button_names[] = { CF_MOUSE_BUTTON_DEFS };
+#undef CF_ENUM
+
+static const char rc_key_prefix[] = "KEY_";
+static const char rc_button_prefix[] = "MOUSE_BUTTON_";
+
+BGAME_PRIVATE_VAR(bgame_rc_input, rc_input_t, rc_input)
+
+static SDL_Keycode
+rc_sdl_key(int key) {
+	switch (key) {
+		case CF_KEY_CAPSLOCK: return SDLK_CAPSLOCK;
+		case CF_KEY_F1: return SDLK_F1;
+		case CF_KEY_F2: return SDLK_F2;
+		case CF_KEY_F3: return SDLK_F3;
+		case CF_KEY_F4: return SDLK_F4;
+		case CF_KEY_F5: return SDLK_F5;
+		case CF_KEY_F6: return SDLK_F6;
+		case CF_KEY_F7: return SDLK_F7;
+		case CF_KEY_F8: return SDLK_F8;
+		case CF_KEY_F9: return SDLK_F9;
+		case CF_KEY_F10: return SDLK_F10;
+		case CF_KEY_F11: return SDLK_F11;
+		case CF_KEY_F12: return SDLK_F12;
+		case CF_KEY_PRINTSCREEN: return SDLK_PRINTSCREEN;
+		case CF_KEY_SCROLLLOCK: return SDLK_SCROLLLOCK;
+		case CF_KEY_PAUSE: return SDLK_PAUSE;
+		case CF_KEY_INSERT: return SDLK_INSERT;
+		case CF_KEY_HOME: return SDLK_HOME;
+		case CF_KEY_PAGEUP: return SDLK_PAGEUP;
+		case CF_KEY_DELETE: return SDLK_DELETE;
+		case CF_KEY_END: return SDLK_END;
+		case CF_KEY_PAGEDOWN: return SDLK_PAGEDOWN;
+		case CF_KEY_RIGHT: return SDLK_RIGHT;
+		case CF_KEY_LEFT: return SDLK_LEFT;
+		case CF_KEY_DOWN: return SDLK_DOWN;
+		case CF_KEY_UP: return SDLK_UP;
+		case CF_KEY_NUMLOCKCLEAR: return SDLK_NUMLOCKCLEAR;
+		case CF_KEY_KP_DIVIDE: return SDLK_KP_DIVIDE;
+		case CF_KEY_KP_MULTIPLY: return SDLK_KP_MULTIPLY;
+		case CF_KEY_KP_MINUS: return SDLK_KP_MINUS;
+		case CF_KEY_KP_PLUS: return SDLK_KP_PLUS;
+		case CF_KEY_KP_ENTER: return SDLK_KP_ENTER;
+		case CF_KEY_KP_1: return SDLK_KP_1;
+		case CF_KEY_KP_2: return SDLK_KP_2;
+		case CF_KEY_KP_3: return SDLK_KP_3;
+		case CF_KEY_KP_4: return SDLK_KP_4;
+		case CF_KEY_KP_5: return SDLK_KP_5;
+		case CF_KEY_KP_6: return SDLK_KP_6;
+		case CF_KEY_KP_7: return SDLK_KP_7;
+		case CF_KEY_KP_8: return SDLK_KP_8;
+		case CF_KEY_KP_9: return SDLK_KP_9;
+		case CF_KEY_KP_0: return SDLK_KP_0;
+		case CF_KEY_KP_PERIOD: return SDLK_KP_PERIOD;
+		case CF_KEY_APPLICATION: return SDLK_APPLICATION;
+		case CF_KEY_POWER: return SDLK_POWER;
+		case CF_KEY_KP_EQUALS: return SDLK_KP_EQUALS;
+		case CF_KEY_F13: return SDLK_F13;
+		case CF_KEY_F14: return SDLK_F14;
+		case CF_KEY_F15: return SDLK_F15;
+		case CF_KEY_F16: return SDLK_F16;
+		case CF_KEY_F17: return SDLK_F17;
+		case CF_KEY_F18: return SDLK_F18;
+		case CF_KEY_F19: return SDLK_F19;
+		case CF_KEY_F20: return SDLK_F20;
+		case CF_KEY_F21: return SDLK_F21;
+		case CF_KEY_F22: return SDLK_F22;
+		case CF_KEY_F23: return SDLK_F23;
+		case CF_KEY_F24: return SDLK_F24;
+		case CF_KEY_HELP: return SDLK_HELP;
+		case CF_KEY_MENU: return SDLK_MENU;
+		case CF_KEY_SELECT: return SDLK_SELECT;
+		case CF_KEY_STOP: return SDLK_STOP;
+		case CF_KEY_AGAIN: return SDLK_AGAIN;
+		case CF_KEY_UNDO: return SDLK_UNDO;
+		case CF_KEY_CUT: return SDLK_CUT;
+		case CF_KEY_COPY: return SDLK_COPY;
+		case CF_KEY_PASTE: return SDLK_PASTE;
+		case CF_KEY_FIND: return SDLK_FIND;
+		case CF_KEY_MUTE: return SDLK_MUTE;
+		case CF_KEY_VOLUMEUP: return SDLK_VOLUMEUP;
+		case CF_KEY_VOLUMEDOWN: return SDLK_VOLUMEDOWN;
+		case CF_KEY_KP_COMMA: return SDLK_KP_COMMA;
+		case CF_KEY_KP_EQUALSAS400: return SDLK_KP_EQUALSAS400;
+		case CF_KEY_ALTERASE: return SDLK_ALTERASE;
+		case CF_KEY_SYSREQ: return SDLK_SYSREQ;
+		case CF_KEY_CANCEL: return SDLK_CANCEL;
+		case CF_KEY_CLEAR: return SDLK_CLEAR;
+		case CF_KEY_PRIOR: return SDLK_PRIOR;
+		case CF_KEY_RETURN2: return SDLK_RETURN2;
+		case CF_KEY_SEPARATOR: return SDLK_SEPARATOR;
+		case CF_KEY_OUT: return SDLK_OUT;
+		case CF_KEY_OPER: return SDLK_OPER;
+		case CF_KEY_CLEARAGAIN: return SDLK_CLEARAGAIN;
+		case CF_KEY_CRSEL: return SDLK_CRSEL;
+		case CF_KEY_EXSEL: return SDLK_EXSEL;
+		case CF_KEY_KP_00: return SDLK_KP_00;
+		case CF_KEY_KP_000: return SDLK_KP_000;
+		case CF_KEY_THOUSANDSSEPARATOR: return SDLK_THOUSANDSSEPARATOR;
+		case CF_KEY_DECIMALSEPARATOR: return SDLK_DECIMALSEPARATOR;
+		case CF_KEY_CURRENCYUNIT: return SDLK_CURRENCYUNIT;
+		case CF_KEY_CURRENCYSUBUNIT: return SDLK_CURRENCYSUBUNIT;
+		case CF_KEY_KP_LEFTPAREN: return SDLK_KP_LEFTPAREN;
+		case CF_KEY_KP_RIGHTPAREN: return SDLK_KP_RIGHTPAREN;
+		case CF_KEY_KP_LEFTBRACE: return SDLK_KP_LEFTBRACE;
+		case CF_KEY_KP_RIGHTBRACE: return SDLK_KP_RIGHTBRACE;
+		case CF_KEY_KP_TAB: return SDLK_KP_TAB;
+		case CF_KEY_KP_BACKSPACE: return SDLK_KP_BACKSPACE;
+		case CF_KEY_KP_A: return SDLK_KP_A;
+		case CF_KEY_KP_B: return SDLK_KP_B;
+		case CF_KEY_KP_C: return SDLK_KP_C;
+		case CF_KEY_KP_D: return SDLK_KP_D;
+		case CF_KEY_KP_E: return SDLK_KP_E;
+		case CF_KEY_KP_F: return SDLK_KP_F;
+		case CF_KEY_KP_XOR: return SDLK_KP_XOR;
+		case CF_KEY_KP_POWER: return SDLK_KP_POWER;
+		case CF_KEY_KP_PERCENT: return SDLK_KP_PERCENT;
+		case CF_KEY_KP_LESS: return SDLK_KP_LESS;
+		case CF_KEY_KP_GREATER: return SDLK_KP_GREATER;
+		case CF_KEY_KP_AMPERSAND: return SDLK_KP_AMPERSAND;
+		case CF_KEY_KP_DBLAMPERSAND: return SDLK_KP_DBLAMPERSAND;
+		case CF_KEY_KP_VERTICALBAR: return SDLK_KP_VERTICALBAR;
+		case CF_KEY_KP_DBLVERTICALBAR: return SDLK_KP_DBLVERTICALBAR;
+		case CF_KEY_KP_COLON: return SDLK_KP_COLON;
+		case CF_KEY_KP_HASH: return SDLK_KP_HASH;
+		case CF_KEY_KP_SPACE: return SDLK_KP_SPACE;
+		case CF_KEY_KP_AT: return SDLK_KP_AT;
+		case CF_KEY_KP_EXCLAM: return SDLK_KP_EXCLAM;
+		case CF_KEY_KP_MEMSTORE: return SDLK_KP_MEMSTORE;
+		case CF_KEY_KP_MEMRECALL: return SDLK_KP_MEMRECALL;
+		case CF_KEY_KP_MEMCLEAR: return SDLK_KP_MEMCLEAR;
+		case CF_KEY_KP_MEMADD: return SDLK_KP_MEMADD;
+		case CF_KEY_KP_MEMSUBTRACT: return SDLK_KP_MEMSUBTRACT;
+		case CF_KEY_KP_MEMMULTIPLY: return SDLK_KP_MEMMULTIPLY;
+		case CF_KEY_KP_MEMDIVIDE: return SDLK_KP_MEMDIVIDE;
+		case CF_KEY_KP_PLUSMINUS: return SDLK_KP_PLUSMINUS;
+		case CF_KEY_KP_CLEAR: return SDLK_KP_CLEAR;
+		case CF_KEY_KP_CLEARENTRY: return SDLK_KP_CLEARENTRY;
+		case CF_KEY_KP_BINARY: return SDLK_KP_BINARY;
+		case CF_KEY_KP_OCTAL: return SDLK_KP_OCTAL;
+		case CF_KEY_KP_DECIMAL: return SDLK_KP_DECIMAL;
+		case CF_KEY_KP_HEXADECIMAL: return SDLK_KP_HEXADECIMAL;
+		case CF_KEY_LCTRL: return SDLK_LCTRL;
+		case CF_KEY_LSHIFT: return SDLK_LSHIFT;
+		case CF_KEY_LALT: return SDLK_LALT;
+		case CF_KEY_LGUI: return SDLK_LGUI;
+		case CF_KEY_RCTRL: return SDLK_RCTRL;
+		case CF_KEY_RSHIFT: return SDLK_RSHIFT;
+		case CF_KEY_RALT: return SDLK_RALT;
+		case CF_KEY_RGUI: return SDLK_RGUI;
+		case CF_KEY_MODE: return SDLK_MODE;
+		case CF_KEY_AUDIONEXT: return SDLK_MEDIA_NEXT_TRACK;
+		case CF_KEY_AUDIOPREV: return SDLK_MEDIA_PREVIOUS_TRACK;
+		case CF_KEY_AUDIOSTOP: return SDLK_MEDIA_STOP;
+		case CF_KEY_AUDIOPLAY: return SDLK_MEDIA_PLAY;
+		case CF_KEY_MEDIASELECT: return SDLK_MEDIA_SELECT;
+		case CF_KEY_AC_SEARCH: return SDLK_AC_SEARCH;
+		case CF_KEY_AC_HOME: return SDLK_AC_HOME;
+		case CF_KEY_AC_BACK: return SDLK_AC_BACK;
+		case CF_KEY_AC_FORWARD: return SDLK_AC_FORWARD;
+		case CF_KEY_AC_STOP: return SDLK_AC_STOP;
+		case CF_KEY_AC_REFRESH: return SDLK_AC_REFRESH;
+		case CF_KEY_AC_BOOKMARKS: return SDLK_AC_BOOKMARKS;
+		case CF_KEY_EJECT: return SDLK_MEDIA_EJECT;
+		case CF_KEY_SLEEP: return SDLK_SLEEP;
+	}
+	if (key < 127) { return (SDL_Keycode)key; }
+	return SDLK_UNKNOWN;
+}
+
+static Uint8
+rc_sdl_button(int button) {
+	switch (button) {
+		case CF_MOUSE_BUTTON_LEFT: return SDL_BUTTON_LEFT;
+		case CF_MOUSE_BUTTON_RIGHT: return SDL_BUTTON_RIGHT;
+		case CF_MOUSE_BUTTON_MIDDLE: return SDL_BUTTON_MIDDLE;
+		case CF_MOUSE_BUTTON_X1: return SDL_BUTTON_X1;
+		case CF_MOUSE_BUTTON_X2: return SDL_BUTTON_X2;
+	}
+	return 0;
+}
+
+static SDL_Keymod
+rc_mod_of(SDL_Scancode scancode) {
+	switch (scancode) {
+		case SDL_SCANCODE_LCTRL: return SDL_KMOD_LCTRL;
+		case SDL_SCANCODE_RCTRL: return SDL_KMOD_RCTRL;
+		case SDL_SCANCODE_LSHIFT: return SDL_KMOD_LSHIFT;
+		case SDL_SCANCODE_RSHIFT: return SDL_KMOD_RSHIFT;
+		case SDL_SCANCODE_LALT: return SDL_KMOD_LALT;
+		case SDL_SCANCODE_RALT: return SDL_KMOD_RALT;
+		case SDL_SCANCODE_LGUI: return SDL_KMOD_LGUI;
+		case SDL_SCANCODE_RGUI: return SDL_KMOD_RGUI;
+		default: return SDL_KMOD_NONE;
+	}
+}
+
+static SDL_WindowID
+rc_window_id(void) {
+	SDL_Window* window = cf_app_get_window();
+	return window != NULL ? SDL_GetWindowID(window) : 0;
+}
+
+static bool
+rc_find_name(
+	const rc_name_t* names, size_t num_names, size_t prefix_len,
+	const char* text, size_t len,
+	int* value
+) {
+	for (size_t i = 0; i < num_names; ++i) {
+		const char* name = names[i].name + prefix_len;
+		if (strlen(name) == len && SDL_strncasecmp(name, text, len) == 0) {
+			*value = names[i].value;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+rc_push_key(SDL_Scancode scancode, SDL_Keymod extra_mods, bool down) {
+	SDL_Keymod own_mod = rc_mod_of(scancode);
+	if (down) {
+		rc_input.mods |= own_mod;
+	} else {
+		rc_input.mods &= (SDL_Keymod)~own_mod;
+	}
+	rc_input.keys[scancode] = down;
+
+	SDL_Keymod mods = rc_input.mods | extra_mods;
+	SDL_Event event;
+	memset(&event, 0, sizeof(event));
+	event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+	event.key.windowID = rc_window_id();
+	event.key.scancode = scancode;
+	event.key.key = SDL_GetKeyFromScancode(scancode, mods, true);
+	event.key.mod = mods;
+	event.key.down = down;
+	SDL_PushEvent(&event);
+}
+
+static void
+rc_push_button(Uint8 button, bool down) {
+	SDL_Event event;
+	memset(&event, 0, sizeof(event));
+	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	event.button.windowID = rc_window_id();
+	event.button.button = button;
+	event.button.down = down;
+	event.button.clicks = 1;
+	event.button.x = rc_input.x;
+	event.button.y = rc_input.y;
+	SDL_PushEvent(&event);
+}
+
+static bool
+rc_parse_chord(bgame_rc_call_t* call, const char* usage, rc_chord_t* chord) {
+	const char* text = bgame_rc_args(call);
+	if (text[0] == '\0') {
+		bgame_rc_err(call, "usage: ", usage);
+		return false;
+	}
+
+	while (true) {
+		while (*text == ' ' || *text == '\t') { ++text; }
+		size_t len = strcspn(text, "+");
+		const char* next = text + len;
+		while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t')) { --len; }
+
+		char name[RC_NAME_MAX];
+		size_t name_len = len < sizeof(name) - 1 ? len : sizeof(name) - 1;
+		memcpy(name, text, name_len);
+		name[name_len] = '\0';
+
+		int key;
+		bool known = rc_find_name(
+			rc_key_names, sizeof(rc_key_names) / sizeof(rc_key_names[0]), sizeof(rc_key_prefix) - 1,
+			text, len,
+			&key
+		);
+		if (!known) {
+			bgame_rc_err(call, "unknown key: ", (const char*)name);
+			return false;
+		}
+
+		SDL_Keymod mods = SDL_KMOD_NONE;
+		SDL_Scancode scancode = SDL_GetScancodeFromKey(rc_sdl_key(key), &mods);
+		if (scancode == SDL_SCANCODE_UNKNOWN) {
+			bgame_rc_err(call, "no key of this keyboard is ", (const char*)name);
+			return false;
+		}
+
+		if (chord->count == RC_CHORD_MAX) {
+			bgame_rc_err(call, "more than ", RC_CHORD_MAX, " keys");
+			return false;
+		}
+		chord->keys[chord->count] = scancode;
+		chord->mods[chord->count] = mods;
+		++chord->count;
+
+		if (*next == '\0') { return true; }
+		text = next + 1;
+	}
+}
+
+static void
+rc_press_key(rc_chord_t* chord, int index) {
+	if (rc_input.keys[chord->keys[index]]) { return; }
+
+	rc_push_key(chord->keys[index], chord->mods[index], true);
+	chord->pressed[index] = true;
+}
+
+static void
+rc_release_chord(rc_chord_t* chord, bool only_pressed) {
+	for (int i = chord->count - 1; i >= 0; --i) {
+		if (only_pressed && !chord->pressed[i]) { continue; }
+		if (!rc_input.keys[chord->keys[i]]) { continue; }
+
+		rc_push_key(chord->keys[i], chord->mods[i], false);
+	}
+}
+
+static rc_chord_t*
+rc_chord_of(bgame_rc_call_t* call) {
+	return bgame_rc_state(call, sizeof(rc_chord_t));
+}
+
+bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
+	bco_vars(
+		int next;
+	)
+	bco_yield_points(DOWN)
+	bco_begin
+
+	for (bco_var(next) = 0; bco_var(next) < rc_chord_of(bco_arg(call))->count; ++bco_var(next)) {
+		rc_press_key(rc_chord_of(bco_arg(call)), bco_var(next));
+		bco_at(DOWN) bco_yield();
+	}
+
+	bco_end
+
+	rc_release_chord(rc_chord_of(bco_arg(call)), true);
+}
+
+static bgame_rc_status_t
+rc_key(bgame_rc_call_t* call) {
+	if (!rc_parse_chord(call, "key <key>[+<key>...]", rc_chord_of(call))) { return BGAME_RC_ERR; }
+
+	bgame_rc_spawn(call, rc_tap_keys);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(key,
+	.help = "key <key>[+<key>...]: press the keys in order, a frame apart, and release them together "
+		"on the frame after the last. A key is the <name> of CF_KEY_<name> in any case: w, space, lctrl+w",
+	.run = rc_key,
+);
+
+static bgame_rc_status_t
+rc_hold(bgame_rc_call_t* call) {
+	rc_chord_t* chord = rc_chord_of(call);
+	if (!rc_parse_chord(call, "hold <key>[+<key>...]", chord)) { return BGAME_RC_ERR; }
+
+	for (int i = 0; i < chord->count; ++i) { rc_press_key(chord, i); }
+	return BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(hold,
+	.help = "hold <key>[+<key>...]: press the keys, all on this frame, and keep them down until a release",
+	.run = rc_hold,
+);
+
+static bgame_rc_status_t
+rc_release(bgame_rc_call_t* call) {
+	if (bgame_rc_args(call)[0] == '\0') {
+		for (int scancode = SDL_SCANCODE_COUNT - 1; scancode > 0; --scancode) {
+			if (rc_input.keys[scancode]) { rc_push_key((SDL_Scancode)scancode, SDL_KMOD_NONE, false); }
+		}
+		return BGAME_RC_OK;
+	}
+
+	rc_chord_t* chord = rc_chord_of(call);
+	if (!rc_parse_chord(call, "release [<key>[+<key>...]]", chord)) { return BGAME_RC_ERR; }
+
+	rc_release_chord(chord, false);
+	return BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(release,
+	.help = "release [<key>[+<key>...]]: release held keys, every held key without an argument",
+	.run = rc_release,
+);
+
+static bgame_rc_status_t
+rc_pointer(bgame_rc_call_t* call) {
+	const char* text = bgame_rc_args(call);
+	char* end;
+	float x = strtof(text, &end);
+	bool valid = end != text;
+	text = end;
+	float y = strtof(text, &end);
+	valid = valid && end != text && *end == '\0';
+	if (!valid) { return bgame_rc_err(call, "usage: pointer <x> <y>"); }
+
+	SDL_Event event;
+	memset(&event, 0, sizeof(event));
+	event.type = SDL_EVENT_MOUSE_MOTION;
+	event.motion.windowID = rc_window_id();
+	event.motion.x = x;
+	event.motion.y = y;
+	event.motion.xrel = x - rc_input.x;
+	event.motion.yrel = y - rc_input.y;
+	SDL_PushEvent(&event);
+
+	rc_input.x = x;
+	rc_input.y = y;
+	return BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(pointer,
+	.help = "pointer <x> <y>: move the mouse to a position in window pixels, from the top left",
+	.run = rc_pointer,
+);
+
+bco_static(void, rc_click_button, bgame_rc_call_t* call) {
+	bco_yield_points(DOWN)
+	bco_begin
+
+	rc_push_button(((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->button, true);
+	((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->pressed = true;
+	bco_at(DOWN) bco_yield();
+
+	bco_end
+
+	if (((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->pressed) {
+		rc_push_button(((rc_click_t*)bgame_rc_state(bco_arg(call), sizeof(rc_click_t)))->button, false);
+	}
+}
+
+static bgame_rc_status_t
+rc_click(bgame_rc_call_t* call) {
+	const char* name = bgame_rc_args(call);
+	int button = CF_MOUSE_BUTTON_LEFT;
+	bool known = name[0] == '\0' || rc_find_name(
+		rc_button_names, sizeof(rc_button_names) / sizeof(rc_button_names[0]), sizeof(rc_button_prefix) - 1,
+		name, strlen(name),
+		&button
+	);
+	Uint8 sdl_button = known ? rc_sdl_button(button) : 0;
+	if (sdl_button == 0) { return bgame_rc_err(call, "unknown button: ", name); }
+
+	rc_click_t* click = bgame_rc_state(call, sizeof(rc_click_t));
+	click->button = sdl_button;
+	bgame_rc_spawn(call, rc_click_button);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(click,
+	.help = "click [<button>]: press a mouse button at the pointer and release it on the next frame. "
+		"A button is the <name> of CF_MOUSE_BUTTON_<name> in any case, left without one",
+	.run = rc_click,
+);

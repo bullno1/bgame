@@ -29,11 +29,10 @@ function (add_bgame_app NAME SOURCES)
 	if (RELOADABLE)
 		add_library(${NAME} SHARED ${SOURCES})
 		set_target_properties(${NAME} PROPERTIES C_VISIBILITY_PRESET hidden)
-		target_link_libraries(${NAME} PRIVATE bgame)
+		target_link_libraries(${NAME} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,bgame>")
 		if (NOT MSVC)
 			target_link_options(${NAME} PRIVATE
 				-Wl,--exclude-libs,ALL
-				-Wl,--no-whole-archive
 				-Wl,--no-undefined
 			)
 		endif ()
@@ -50,7 +49,7 @@ function (add_bgame_app NAME SOURCES)
 		)
 	else ()
 		add_executable(${NAME} ${SOURCES})
-		target_link_libraries(${NAME} PRIVATE bgame bgame-loader-stub bgame-loader)
+		target_link_libraries(${NAME} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,bgame>" bgame-loader-stub bgame-loader)
 		install(TARGETS ${NAME} RUNTIME DESTINATION bin COMPONENT bgame-app)
 	endif ()
 

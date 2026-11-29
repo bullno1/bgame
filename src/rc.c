@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "internal.h"
 #include "rc/internal.h"
@@ -883,6 +884,21 @@ rc_help(bgame_rc_call_t* call) {
 BGAME_RC_COMMAND(help,
 	.help = "help [<name>]: list the commands, then the events, which start with !, or say where one is defined",
 	.run = rc_help,
+);
+
+static bgame_rc_status_t
+rc_wait(bgame_rc_call_t* call) {
+	const char* text = bgame_rc_args(call);
+	char* end;
+	long frames = strtol(text, &end, 10);
+	if (end == text || *end != '\0' || frames < 0) { return bgame_rc_err(call, "usage: wait <frames>"); }
+
+	return bgame_rc_frame(call) < frames ? BGAME_RC_PENDING : BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(wait,
+	.help = "wait <frames>: answer after that many frames",
+	.run = rc_wait,
 );
 
 static bgame_rc_status_t

@@ -21,7 +21,12 @@ of itself, so a change here is checked by building and running a project that us
   `bgame.cmake` is included after them, so its warning flags do not reach them, and adds
   bgame itself.
 - `add_bgame_app(name sources)` is the app: in a reloadable build a shared library and a
-  loader executable of the same name, in a static build one executable.
+  loader executable of the same name, in a static build one executable. It links bgame
+  whole (`$<LINK_LIBRARY:WHOLE_ARCHIVE,bgame>`, which is why CMake 3.24 is the minimum),
+  so a unit that only registers something (a remote control command, an asset type, a
+  lifecycle hook) is in every app with nothing calling into it. The other side of it:
+  an app cannot leave a unit out by not using it, so every unit must link in every app
+  and its registrations must be harmless unused.
 - The scripts in `cmd/<platform>/` are run from the project's root, which holds `bgame.env`
   (`cmd/common.sh` lists its variables). A project usually links its own `cmd` to this one.
   They configure under the project's `.build/<platform>/` and every target lands in its
@@ -94,7 +99,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
 - `.agents/shaders.md`: writing or including GLSL: `bgame-shaderc`, the shared varying and
   uniform declarations, the shader language server, `glslangValidator`.
 - `.agents/rc.md`: the remote control channel (`--rc`): the protocol, commands, events and
-  the log sent as one, a coroutine command across a reload, the transport.
+  the log sent as one, injected keys and mouse, a coroutine command across a reload, the
+  transport.
 
 ## Keeping the notes
 
