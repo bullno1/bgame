@@ -145,13 +145,23 @@
   the `case`s before the pass-through of everything below 127, the other way round from
   CF, because CF's own numbers 123 to 126 (caps lock, F1 to F3) sit inside that range.
   `SDL_GetScancodeFromKey` then answers the scancode of the current layout.
-- A press and its release must reach CF in different frames, since it overwrites the
-  state within one pump, so a tap and a click are coroutines that end a frame later, and
-  their release is in the cleanup section: a tap cut short by a closing connection still
-  releases, which a polled command, never told of its cancel, could not do. A chord is
-  pressed one key a frame, in order, and released together: with the modifier and the
-  key down in the same frame the game's mode on the held modifier never saw the key,
-  as no hand would do it. What a command pressed is remembered across a reload, so a
+- A press and its release must reach CF in different pumps, since it overwrites the
+  state within one, so a tap and a click are coroutines that wait for CF's own state at
+  each edge: the release goes out once `cf_key_down` (`cf_mouse_down`) shows the press,
+  and the command answers once it shows the release, so the next command's press cannot
+  share a pump with it either. A coroutine is resumed before the scene's update, so by
+  the time it reads the key down the frame that pumped the press has ended and the app
+  has polled it. The release is also in the cleanup section: a tap cut short by a
+  closing connection still releases, which a polled command, never told of its cancel,
+  could not do. A chord presses each key once the one before reads down, in order, and
+  releases them together: with the modifier and the key down in the same pump the
+  game's mode on the held modifier never saw the key, as no hand would do it. A wait
+  gives up after `RC_ACK_FRAMES` frames with an `err` that names the key, and what was
+  pressed is released: a key something else let go of first, or one CF maps back to
+  another key, would otherwise hold the connection for good. The chord keeps CF's key
+  beside the scancode for that question. `hold` and `release` answer at once and wait
+  for nothing, so those two sent back to back can still cancel out. What a command
+  pressed is remembered across a reload, so a
   hold is not pressed twice, a tap of a held key leaves it down, and one command lets
   go of everything a dead client left held; rc has no notice of a closed connection for
   a command that has ended and was not given one for this.
@@ -159,9 +169,30 @@
   for 0.2 s, and a tap sent while it still played a turn or started a run was dropped
   (seen twice in some twenty taps on 2026-11-29). A wait on the game being idle is the
   remedy and is not written; a wait of some frames is the stopgap.
+- Why the waits: until 2026-11-29 a tap released a frame after its press, and a frame
+  apart is not a pump apart. CF pumps the events and updates the
+  bindings in its update callback, which `cf_update_time` calls once per fixed step for
+  an app that set a fixed timestep, not once per rendered frame: a frame that runs no
+  step pumps nothing, the release of the next frame joins the press in the queue, and
+  the one pump that follows handles both, so the key was never down. Frames without a
+  step come with uneven frame times, after a hitch above all, and `screenshot` waits on
+  the GPU and makes one. Measured in a game with a 60 Hz step on 2026-11-29, with a
+  preloaded library counting the callback's calls per `cf_app_update`: with a
+  screenshot before each tap 5% of the frames ran no step and 49 of 98 taps were never
+  seen as just pressed, every one a press delivered in a frame with no step and its
+  release in the next; without one every frame ran one step and 150 of 150 landed. With
+  the waits, under the same screenshots and 7 to 16% of the frames without a step: 100
+  of 100 taps, 100 of 100 taps sent in pairs with nothing between, 100 of 100 clicks
+  with both edges seen, 30 of 30 chords with the modifier down at the key's press, a
+  press reaching its release in two or three frames, and a key and a button the
+  library swallowed answered with the `err` after two seconds, with a chord's modifier
+  let go. A person's press spans several steps, so for one this takes a press shorter
+  than a step or one that falls whole inside a hitch: the cure for that is in CF, a
+  pump per frame or a press edge that survives its release, and was not looked at.
 - Checked in the game with these commands alone, no preloaded library: a pointer move
   and a click started a run, taps passed turns, a held modifier or a chord then return
-  used a skill, a movement key moved the player, a chord of four took five frames, and
+  used a skill, a movement key moved the player, a chord of four took five frames (before
+  the waits, which make it longer), and
   a chord cancelled by its connection closing left its first key free to be pressed
   again. Not tried: relative mouse mode (free look, the radial's grab), a gamepad, text.
 - The screenshot is a third unit of the kind, `src/rc/screenshot.c`: a readback of the
@@ -185,6 +216,25 @@
   capture by the compositor with the F12 overlay open showed the overlay and the
   command's picture of the same moment did not, two connections at once each got their
   file, and a cancelled one left no file and a game that went on.
+- The UI is dumped by a fourth unit, `src/rc/ui.c`, on the public inspect and focus
+  calls alone, the ones the inspector draws from: nothing of it needs the app, since
+  bgame's UI has one tree and reads it back without a frame. What a command sees
+  between two frames is the tree of the frame that ended last, because the end of a
+  frame makes its tree the previous one. The tree is a data dump: JSON, an array with
+  an element a line in declaration order, so the lines joined are one document and a
+  line without its comma is an object by itself; the depth and the count of
+  descendants give the shape back. Boxes stay in UI units, as the code declares them.
+  A client that wants to point at one scales by the window's size over the root's box,
+  which is the UI's space stretched over the window. An id is written as sixteen hex
+  digits in a string, a 64-bit number being more than a JSON reader need keep. A
+  field that says nothing is left out (no name, no composite, no outlet, no problem,
+  not focused, not hovered). An element has no text in it: a label is the content of
+  some element type and the tree does not carry it, so a script finds an element by
+  its name or its declaration's place. Checked in the game on 2026-11-29: 12 elements
+  in the menu and 68 in the dungeon (15 KB, under 20 ms), parsed whole and line by
+  line, depths agreeing with the counts, the hovered mark following the pointer and
+  the focused one the keys, and a click aimed at the box of the element named New Game
+  starting a run.
 - Not there yet: the Windows transport, the console, waits on the game
   and on a reload count, a timeout for a command that never ends, and commands that
   know their scene so that a scene's exit cancels them.

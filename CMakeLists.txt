@@ -46,6 +46,7 @@ set(SOURCES
 	"src/rc.c"
 	"src/rc/input.c"
 	"src/rc/screenshot.c"
+	"src/rc/ui.c"
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

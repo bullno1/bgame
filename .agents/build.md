@@ -14,8 +14,10 @@ over the remote control channel (`rc.md`: start the game with `--rc=<path>` and 
 for `help`), which pushes synthetic SDL events from inside the process. What it has no
 command for yet, a stick above all, is driven by a temporary hook behind an environment
 variable, removed afterwards, or handed to the user with an explicit checklist. The loader's output is block buffered when it goes to a file, so run it under
-`stdbuf -oL` to read the log while it runs. Stop the compositor by process name (`pkill -x
-weston`): `pkill -f` on its command line also kills the shell that runs it. UI logic alone can
+`stdbuf -oL` to read the log while it runs. Give the compositor a socket name of the session's own and stop it and the game by the
+process ids recorded at their start: sessions share one sandbox, so `pkill -x weston` or a
+compositor "already running" may be another session's (found on 2026-11-29, with two at
+work), and `pkill -f` on a command line also kills the shell that runs it. UI logic alone can
 be driven without a window by linking the composite's sources against `libbgame.a` and
 `libcute.so` from the `bin` directory with a stub `ui_frame`, as long as nothing measures text.
 The same link drives bgame's own UI core (`bgame_allocator_init`, then
