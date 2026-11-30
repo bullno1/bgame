@@ -29,7 +29,7 @@ bgame_rc_cancel_scene_calls(const struct bgame_scene_s* scene, const char* reaso
 #if BGAME_RC_SUPPORTED
 
 bgame_rc_listen_result_t
-bgame_rc_platform_listen(const char* endpoint, bool verbatim, bgame_rc_handle_t* listener);
+bgame_rc_platform_listen(const char* endpoint, bool is_path, bgame_rc_handle_t* listener);
 
 void
 bgame_rc_platform_close_listener(bgame_rc_handle_t listener);
@@ -49,9 +49,9 @@ bgame_rc_platform_close(bgame_rc_handle_t connection);
 #else
 
 static inline bgame_rc_listen_result_t
-bgame_rc_platform_listen(const char* endpoint, bool verbatim, bgame_rc_handle_t* listener) {
+bgame_rc_platform_listen(const char* endpoint, bool is_path, bgame_rc_handle_t* listener) {
 	(void)endpoint;
-	(void)verbatim;
+	(void)is_path;
 	(void)listener;
 	return BGAME_RC_LISTEN_FAILED;
 }

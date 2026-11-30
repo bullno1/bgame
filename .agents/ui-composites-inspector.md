@@ -13,7 +13,32 @@
   distinct pointer per frame), because the inspector reads the previous tree before
   `bgame_ui_begin`, which on the first frame after a reload is one the old module built:
   a literal of that module is gone, or reads as garbage where the new module landed.
-  Only strings; the callbacks a node holds are called within their own frame. The
+  Only strings; the callbacks a node holds are called within their own frame.
+  What a content shows is said by its optional `describe(out, userdata)`, added on
+  2026-11-30 for remote control and the inspector: a text writes its string, the raw
+  one with its markup, a sprite its file and animation, the game's progress bar its
+  fraction. It writes to a bfmt stream, so content with no string of its own needs no
+  buffer and no rule on who owns one. It is called when the element is declared, by
+  the rule of the other callbacks, in every frame, with no switch. A switch was built
+  first, a request a reader made for the next frame, and taken out the same day after
+  a measurement: on the dungeon's tree of 67 elements, in a headless benchmark over
+  the elements a dump of the game gave, keeping the 41 descriptions (1.3 KB) cost
+  3.2 us a frame beside a UI pass of 10 us with nothing drawn or measured, which is
+  0.02% of a frame at 60 Hz, and it cost every reader a frame of waiting and the
+  library a call. The same benchmark put the copies of the name, the two files and
+  the debug name at 1.4 us together, about 20 ns an element, so those are not
+  switched either. Describing when the tree is read, in `bgame_ui_inspect_tree`, was
+  turned down for another reason: the callback would run outside its frame, on what a
+  scene may have freed in its cleanup. The
+  text is kept with the node in the frame arena and read back as the inspect node's
+  `description`, NULL when the content says nothing. The
+  stream is the frame's one string stream, so a `describe` that calls `bgame_print`
+  nests and loses its text. The inspector shows it in the element's row, cut at 32
+  bytes or at the first line end, and as "Description" in the details, cut at 96 with the
+  whole text in a tooltip; a cut never splits a UTF-8 character. The content struct
+  and the node grew for it, so a game that takes the change by a reload restarts once.
+  Seen in the inspector's rows in the game by a capture of the compositor; the details
+  line and a row long enough to be cut were not on screen, the cut was run by itself. The
   inspector shows a path through `bgame_project_file` (`<bgame/project.h>`): relative
   to the project root, which is one directory up from the entry point as the log takes
   it (`BGAME_ENTRY_DEPTH_IN_PROJECT`, shared with the log's init), and in full for a

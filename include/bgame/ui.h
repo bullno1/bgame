@@ -224,6 +224,9 @@ typedef void (*bgame_ui_draw_fn_t)(const bgame_ui_box_t* box, void* userdata);
 /*! The content's size when given this much width, inside the padding */
 typedef bgame_ui_size_t (*bgame_ui_measure_fn_t)(float width, void* userdata);
 
+/*! Print a string describing the element for the UI inspector */
+typedef void (*bgame_ui_describe_fn_t)(bfmt_stream_t* out, void* userdata);
+
 /*! What the element draws of its own, under its children */
 typedef struct {
 	bgame_ui_draw_fn_t draw;
@@ -233,6 +236,8 @@ typedef struct {
 	void* userdata;
 	/*! For the inspector, NULL for none */
 	const char* debug_name;
+	/*! For the inspector, NULL for none */
+	bgame_ui_describe_fn_t describe;
 } bgame_ui_content_t;
 
 // }}}

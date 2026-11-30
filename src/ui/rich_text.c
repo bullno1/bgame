@@ -126,6 +126,12 @@ bgame_ui_render_rich_text(const bgame_ui_box_t* box, void* userdata) {
 	bgame_ui_pop_text_config(draw);
 }
 
+static void
+describe_rich_text(bfmt_stream_t* out, void* userdata) {
+	const bgame_ui_rich_text_draw_t* draw = userdata;
+	bfmt_print(out, bfmt(draw->text.chars, { .precision = bfmt_precision(draw->text.len) }));
+}
+
 bgame_ui_content_t
 bgame_ui_rich_text(bgame_ui_rich_text_t rich_text) {
 	bgame_str_t text = rich_text.text;
@@ -143,5 +149,6 @@ bgame_ui_rich_text(bgame_ui_rich_text_t rich_text) {
 		.measure = bgame_ui_measure_rich_text,
 		.userdata = draw,
 		.debug_name = "text",
+		.describe = describe_rich_text,
 	};
 }

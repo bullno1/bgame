@@ -95,6 +95,7 @@ struct bgame_ui_inspect_node_s {
 	/*! The composite root whose code declared it, where a pick lands unless deep; 0 for none */
 	bgame_ui_id_t owner;
 	const bgame_ui_element_t* decl;
+	const char* description;
 	/*! 0 for the root */
 	int depth;
 	/*! The subtree follows the node in memory, in declaration order */

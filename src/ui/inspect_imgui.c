@@ -3,9 +3,12 @@
 #include <bgame/allocator/frame.h>
 #include <dcimgui.h>
 #include <inttypes.h>
+#include <string.h>
 
 #define PROBLEM_COLOR ((ImVec4){ 1.f, 0.35f, 0.35f, 1.f })
 #define PROBLEM_INSIDE_COLOR ((ImVec4){ 1.f, 0.7f, 0.3f, 1.f })
+#define ROW_DESCRIPTION_MAX 32
+#define DETAIL_DESCRIPTION_MAX 96
 
 // Per frame: the row under the pointer
 static bgame_ui_id_t ui_inspect_imgui_hovered = 0;
@@ -24,6 +27,16 @@ static const char*
 content_name(const bgame_ui_element_t* decl) {
 	if (decl->content.draw == NULL) { return ""; }
 	return decl->content.debug_name != NULL ? decl->content.debug_name : "draw";
+}
+
+static int
+description_cut(const char* text, int max_len) {
+	int cut = 0;
+	while (text[cut] != '\0' && text[cut] != '\n' && cut < max_len) { ++cut; }
+	if (text[cut] == '\0') { return cut; }
+
+	while (cut > 0 && ((unsigned char)text[cut] & 0xC0) == 0x80) { --cut; }
+	return cut;
 }
 
 static void
@@ -47,11 +60,16 @@ draw_node(const bgame_ui_inspect_node_t* node) {
 	}
 
 	// The id is the tree key, since the node itself is new every frame
+	const char* description = node->description != NULL ? node->description : "";
+	int description_len = description_cut(description, ROW_DESCRIPTION_MAX);
 	bool open = ImGui_TreeNodeExPtr(
 		(const void*)(uintptr_t)node->id, flags,
-		"%s #%" PRIu64 "  %s",
+		"%s #%" PRIu64 "  %s%s%.*s%s",
 		node->name != NULL ? node->name : "(anonymous)", node->index,
-		content_name(node->decl)
+		content_name(node->decl),
+		description[0] != '\0' ? "  " : "",
+		description_len, description,
+		description[description_len] != '\0' ? "..." : ""
 	);
 	if (colored) { ImGui_PopStyleColor(); }
 	if (ImGui_IsItemHovered(0)) { ui_inspect_imgui_hovered = node->id; }
@@ -152,6 +170,17 @@ draw_details(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t*
 	}
 	if (decl->content.draw != NULL) {
 		ImGui_LabelText("Content", "%s%s", content_name(decl), decl->content.measure != NULL ? ", measured" : "");
+	}
+	if (node->description != NULL) {
+		int description_len = description_cut(node->description, DETAIL_DESCRIPTION_MAX);
+		bool cut = node->description[description_len] != '\0';
+		ImGui_LabelText("Description","%.*s%s", description_len, node->description, cut ? "..." : "");
+		if (cut && ImGui_BeginItemTooltip()) {
+			ImGui_PushTextWrapPos(ImGui_GetFontSize() * 35.f);
+			ImGui_TextUnformatted(node->description);
+			ImGui_PopTextWrapPos();
+			ImGui_EndTooltip();
+		}
 	}
 	if (decl->focus.kind != BGAME_UI_FOCUS_NONE) {
 		ImGui_LabelText("Focus", "%s flags %x claims %x", decl->focus.kind == BGAME_UI_FOCUS_GROUP ? "group" : "target", decl->focus.flags, decl->focus.claims);

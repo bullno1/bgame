@@ -230,8 +230,10 @@
   library: `scene` on subscribe and on the new run, the log on a second connection,
   the game's own event, and `reload` around a real reload with every subscription
   still served after it.
-- Injected input is a unit of registrations, `src/rc/input.c`, on rc's public API alone
-  and with no header: it is in every app because `add_bgame_app` links bgame whole. An
+- Injected input is a unit of registrations, `src/rc/input.c`, on rc's public API alone:
+  it is in every app because `add_bgame_app` links bgame whole. It knows nothing of the
+  UI. What another unit of remote control builds on, a pointer move and a click started
+  on a call, is in `src/rc/input.h`, which the UI unit includes for `ui_click`. An
   input is a synthetic SDL event through `SDL_PushEvent`, which is the whole of it,
   since CF builds its key and mouse state from SDL events alone and dear imgui gets the
   same events (it checks the window's id, so every event carries it). CF takes the key
@@ -333,12 +335,68 @@
   which is the UI's space stretched over the window. An id is written as sixteen hex
   digits in a string, a 64-bit number being more than a JSON reader need keep. A
   field that says nothing is left out (no name, no composite, no outlet, no problem,
-  not focused, not hovered). An element has no text in it: a label is the content of
-  some element type and the tree does not carry it, so a script finds an element by
-  its name or its declaration's place. Checked in the game on 2026-11-29: 12 elements
+  not focused, not hovered). Since 2026-11-30 an element also has what remote control
+  needs to drive it, each left out when it says nothing: the focus kind, the focus
+  flags by name, the claims as a number, since the bits are the app's, the transition
+  phase when it is not idle, `exiting` as declared, `draws`, the content's debug name
+  (`content` was taken by the box), and `description`, what the content says of itself
+  (`ui-composites-inspector.md`). Every frame keeps it, so both dump commands answer at
+  once. Checked in the game on 2026-11-29: 12 elements
   in the menu and 68 in the dungeon (15 KB, under 20 ms), parsed whole and line by
   line, depths agreeing with the counts, the hovered mark following the pointer and
   the focused one the keys, and a click aimed at the box of the element named New Game
   starting a run.
+- An element is named over the channel by its id as the dump writes it and by nothing
+  else: there is no path syntax. A name is free text (the game has an element called
+  `HP/MP`), so a path would need an escape, and a client could not hash one into an id
+  either, since outlets and pushed ids are scope levels that are not elements. Walking
+  the dump by names is the client's, in its own language, where a path is a list. The
+  id is a hash of names with a fixed seed, so it stays the same until a declaration's
+  names change, and a command looks it up in the frame it acts in, so no box is stale.
+- The waits on an element and the click on one came out of a measurement on
+  2026-11-30: of three plain clicks sent to a game, each answered `ok`, two did
+  nothing, one on a dialog's button while the dialog faded in and one on the menu
+  behind it while it faded out, and nothing in the dump showed either fade. Settled
+  does not mean that no transition runs: a moving element takes input (a node is
+  unhoverable only while entering or exiting), and a wait on the whole tree is held by
+  anything that enters or leaves anywhere. So a wait is on one element, by the rules
+  the library goes by. `ui_wait_ready` answers once the element is in the last tree,
+  neither it nor an element around it is entering, exiting or declared exiting, and no
+  modal is leaving, which the unit reads off the tree as the library does: an element
+  with the modal focus flag that is declared exiting or sits under one that is. The
+  rule is restated there and not asked of the focus tree, since nothing but remote
+  control would ask (a public query for it was added and taken out the same day), so
+  a change to how focus finds a leaving modal is made in both places. An element not
+  declared yet is waited for, a dialog about to open
+  being the use, and the disabled flag is not looked at, the dump has it.
+  `ui_wait_gone` is the wait after a close: a leaving modal answers every input for
+  exactly as long as it is declared. Both are polled and end by the connection's
+  `timeout` or not at all.
+- `ui_click` needs neither wait. It moves the pointer to the middle of the element's
+  visible box, scaled by the window's size over the root's box, and presses only once
+  the library says a press would land: CF has the pointer there, the element is in the
+  chain under the pointer, and the nearest focus target from the element up is the
+  hovered one; for an element with no target around it, that no modal is leaving.
+  That one answer covers a fade, an element under another, a leaving modal, a disabled
+  target and a pointer dear imgui holds. It gives up after `RC_ACK_FRAMES` like the
+  other inputs, and the `err` has the innermost element under the pointer and the
+  hovered one, zero for none. The pointer is moved again only when it has left the
+  box, so a gliding element is followed without a motion every frame. The click on a
+  container is a click at its middle, which may be a child's. The aim is
+  the UI unit's, polled with its own state, and when it lands the call is handed to
+  the input unit, which spawns `click`'s coroutine on it; a polled command may spawn on
+  a later step, and the state of the aim, in the same bytes of the call, is done with
+  by then. So the click is the input unit's alone and it holds no element. Checked in
+  the game that day, 55 checks over a
+  fresh game and one with a save: the new fields and the descriptions of the menu, the dialog
+  and the dungeon (41 of 68 elements say something), the usage of the three commands,
+  both waits on an element that is there, one that stays and an unknown id, a disabled
+  button and a button under a dialog refused after two seconds with what is there
+  instead, a click aimed at a label inside its button, the fade in and the fade out
+  seen in the dump, `key escape` and a click on the menu behind in one write (0.6 s,
+  the dialog open again), a `ui_wait_ready` on the menu's button behind a leaving
+  dialog answered when the dialog was gone (0.3 s), a dialog opened and confirmed in one write (0.4 s, the run
+  started), and the dump and a wait after a real reload. Not tried: a window whose UI
+  zoom is not one, where the scaling does something.
 - Not there yet: the Windows transport, a wait on a scene by name, and an event that
   knows its scene, so that its retained line does not outlive the scene.

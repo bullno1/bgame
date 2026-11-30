@@ -52,7 +52,8 @@
   the fading modal or on what is behind it does nothing. A focus set or a move by
   another cause is the code's own and goes through (the radial's pick enters its panel).
   The note is gone with the last frame the modal is declared in, about 0.23 s after the
-  close for the game's 0.2 s fade. The tree's struct grew for it, so the reload that
+  close for the game's 0.2 s fade. Remote control restates the rule over the inspect tree to
+  know when not to send input (`rc.md`), so a change to it is made there too. The tree's struct grew for it, so the reload that
   brings the change in reads one tree of the old size: restart once.
   One frame stays uncovered for an exit a caller declares by its own condition (a plain
   presence): routing at the start of that frame has not seen the declaration, so it

@@ -9,10 +9,10 @@
 #include <SDL3/SDL_video.h>
 #include <stdlib.h>
 #include <string.h>
+#include "input.h"
 
 #define RC_CHORD_MAX 8
 #define RC_NAME_MAX 32
-#define RC_ACK_FRAMES 120
 
 typedef struct {
 	const char* name;
@@ -273,28 +273,32 @@ rc_push_key(SDL_Scancode scancode, SDL_Keymod extra_mods, bool down) {
 	rc_input.keys[scancode] = down;
 
 	SDL_Keymod mods = rc_input.mods | extra_mods;
-	SDL_Event event;
-	memset(&event, 0, sizeof(event));
-	event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-	event.key.windowID = rc_window_id();
-	event.key.scancode = scancode;
-	event.key.key = SDL_GetKeyFromScancode(scancode, mods, true);
-	event.key.mod = mods;
-	event.key.down = down;
+	SDL_Event event = {
+		.key = {
+			.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP,
+			.windowID = rc_window_id(),
+			.scancode = scancode,
+			.key = SDL_GetKeyFromScancode(scancode, mods, true),
+			.mod = mods,
+			.down = down,
+		},
+	};
 	SDL_PushEvent(&event);
 }
 
 static void
 rc_push_button(Uint8 button, bool down) {
-	SDL_Event event;
-	memset(&event, 0, sizeof(event));
-	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
-	event.button.windowID = rc_window_id();
-	event.button.button = button;
-	event.button.down = down;
-	event.button.clicks = 1;
-	event.button.x = rc_input.x;
-	event.button.y = rc_input.y;
+	SDL_Event event = {
+		.button = {
+			.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP,
+			.windowID = rc_window_id(),
+			.button = button,
+			.down = down,
+			.clicks = 1,
+			.x = rc_input.x,
+			.y = rc_input.y,
+		},
+	};
 	SDL_PushEvent(&event);
 }
 
@@ -407,7 +411,7 @@ bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
 
 	for (bco_var(next) = 0; bco_var(next) < rc_chord_of(bco_arg(call))->count; ++bco_var(next)) {
 		rc_press_key(rc_chord_of(bco_arg(call)), bco_var(next));
-		bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+		bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
 		bco_at(DOWN) bco_wait_until(
 			rc_chord_key_down(rc_chord_of(bco_arg(call)), bco_var(next))
 			|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
@@ -424,7 +428,7 @@ bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
 	}
 
 	rc_release_chord(rc_chord_of(bco_arg(call)), true);
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
 	bco_at(UP) bco_wait_until(
 		rc_chord_released(rc_chord_of(bco_arg(call)))
 		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
@@ -488,6 +492,24 @@ BGAME_RC_COMMAND(release,
 	.run = rc_release,
 );
 
+void
+bgame_rc_input_move_pointer(float x, float y) {
+	SDL_Event event = {
+		.motion = {
+			.type = SDL_EVENT_MOUSE_MOTION,
+			.windowID = rc_window_id(),
+			.x = x,
+			.y = y,
+			.xrel = x - rc_input.x,
+			.yrel = y - rc_input.y,
+		},
+	};
+	SDL_PushEvent(&event);
+
+	rc_input.x = x;
+	rc_input.y = y;
+}
+
 static bgame_rc_status_t
 rc_pointer(bgame_rc_call_t* call) {
 	const char* text = bgame_rc_args(call);
@@ -499,18 +521,7 @@ rc_pointer(bgame_rc_call_t* call) {
 	valid = valid && end != text && *end == '\0';
 	if (!valid) { return bgame_rc_err(call, "usage: pointer <x> <y>"); }
 
-	SDL_Event event;
-	memset(&event, 0, sizeof(event));
-	event.type = SDL_EVENT_MOUSE_MOTION;
-	event.motion.windowID = rc_window_id();
-	event.motion.x = x;
-	event.motion.y = y;
-	event.motion.xrel = x - rc_input.x;
-	event.motion.yrel = y - rc_input.y;
-	SDL_PushEvent(&event);
-
-	rc_input.x = x;
-	rc_input.y = y;
+	bgame_rc_input_move_pointer(x, y);
 	return BGAME_RC_OK;
 }
 
@@ -538,7 +549,7 @@ bco_static(void, rc_click_button, bgame_rc_call_t* call) {
 
 	rc_push_button(rc_click_of(bco_arg(call))->button, true);
 	rc_click_of(bco_arg(call))->pressed = true;
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
 	bco_at(DOWN) bco_wait_until(
 		rc_click_down(rc_click_of(bco_arg(call)))
 		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
@@ -550,7 +561,7 @@ bco_static(void, rc_click_button, bgame_rc_call_t* call) {
 
 	rc_push_button(rc_click_of(bco_arg(call))->button, false);
 	rc_click_of(bco_arg(call))->pressed = false;
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + RC_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
 	bco_at(UP) bco_wait_until(
 		!rc_click_down(rc_click_of(bco_arg(call)))
 		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
@@ -566,6 +577,16 @@ bco_static(void, rc_click_button, bgame_rc_call_t* call) {
 	}
 }
 
+bgame_rc_status_t
+bgame_rc_input_click(bgame_rc_call_t* call, CF_MouseButton button) {
+	Uint8 sdl_button = rc_sdl_button(button);
+	CF_ASSERT(sdl_button != 0);
+
+	*rc_click_of(call) = (rc_click_t){ .button = sdl_button, .cf_button = button };
+	bgame_rc_spawn(call, rc_click_button);
+	return BGAME_RC_PENDING;
+}
+
 static bgame_rc_status_t
 rc_click(bgame_rc_call_t* call) {
 	const char* name = bgame_rc_args(call);
@@ -575,14 +596,9 @@ rc_click(bgame_rc_call_t* call) {
 		name, strlen(name),
 		&button
 	);
-	Uint8 sdl_button = known ? rc_sdl_button(button) : 0;
-	if (sdl_button == 0) { return bgame_rc_err(call, "unknown button: ", name); }
+	if (!known || rc_sdl_button(button) == 0) { return bgame_rc_err(call, "unknown button: ", name); }
 
-	rc_click_t* click = rc_click_of(call);
-	click->button = sdl_button;
-	click->cf_button = button;
-	bgame_rc_spawn(call, rc_click_button);
-	return BGAME_RC_PENDING;
+	return bgame_rc_input_click(call, (CF_MouseButton)button);
 }
 
 BGAME_RC_COMMAND(click,

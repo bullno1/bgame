@@ -19,16 +19,16 @@ to_fd(bgame_rc_handle_t handle) {
 }
 
 static bool
-make_address(const char* endpoint, bool verbatim, struct sockaddr_un* address, socklen_t* length) {
+make_address(const char* endpoint, bool is_path, struct sockaddr_un* address, socklen_t* length) {
 	size_t name_len = strlen(endpoint);
-	size_t prefix_len = verbatim ? 0 : 1;
+	size_t prefix_len = is_path ? 0 : 1;
 	if (name_len == 0 || prefix_len + name_len >= sizeof(address->sun_path)) { return false; }
 
 	memset(address, 0, sizeof(*address));
 	address->sun_family = AF_UNIX;
 	memcpy(address->sun_path + prefix_len, endpoint, name_len);
 	*length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + prefix_len + name_len);
-	if (verbatim) { *length += 1; }
+	if (is_path) { *length += 1; }
 	return true;
 }
 
@@ -43,16 +43,16 @@ is_served(const struct sockaddr_un* address, socklen_t length) {
 }
 
 bgame_rc_listen_result_t
-bgame_rc_platform_listen(const char* endpoint, bool verbatim, bgame_rc_handle_t* listener) {
+bgame_rc_platform_listen(const char* endpoint, bool is_path, bgame_rc_handle_t* listener) {
 	struct sockaddr_un address;
 	socklen_t length;
-	if (!make_address(endpoint, verbatim, &address, &length)) { return BGAME_RC_LISTEN_FAILED; }
+	if (!make_address(endpoint, is_path, &address, &length)) { return BGAME_RC_LISTEN_FAILED; }
 
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 	if (fd < 0) { return BGAME_RC_LISTEN_FAILED; }
 
 	int bound = bind(fd, (const struct sockaddr*)&address, length);
-	if (bound != 0 && errno == EADDRINUSE && verbatim && !is_served(&address, length)) {
+	if (bound != 0 && errno == EADDRINUSE && is_path && !is_served(&address, length)) {
 		unlink(address.sun_path);
 		bound = bind(fd, (const struct sockaddr*)&address, length);
 	}
@@ -66,7 +66,7 @@ bgame_rc_platform_listen(const char* endpoint, bool verbatim, bgame_rc_handle_t*
 	}
 
 	if (listen(fd, 4) != 0) {
-		if (verbatim) { unlink(address.sun_path); }
+		if (is_path) { unlink(address.sun_path); }
 		close(fd);
 		return BGAME_RC_LISTEN_FAILED;
 	}

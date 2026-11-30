@@ -2,16 +2,38 @@
 #include <bgame/entrypoint.h>
 #include <bgame/ui/focus.h>
 #include <bgame/ui/inspect.h>
+#include <cute_app.h>
+#include <cute_input.h>
+#include <stdlib.h>
+#include "input.h"
 
 typedef struct {
 	const char* text;
 } rc_json_text_t;
+
+static const char* const rc_focus_flag_names[] = {
+	"disabled",
+	"autofocus",
+	"default",
+	"modal",
+	"enterable",
+	"wrap_h",
+	"wrap_v",
+};
 
 typedef struct {
 	const bgame_ui_inspect_node_t* node;
 	bgame_ui_id_t focused;
 	bgame_ui_id_t hovered;
 } rc_ui_node_t;
+
+typedef struct {
+	bool aimed;
+	float x;
+	float y;
+} rc_ui_aim_t;
+
+#define RC_HEX_ID(ID) bfmt((uint64_t)(ID), { .base = BFMT_BASE_HEX, .zero_pad = true, .layout.min_width = 16 })
 
 static void
 rc_write_json_chars(bfmt_ctx_t* ctx, const char* text) {
@@ -84,6 +106,30 @@ static bfmt_formatter(rc_ui_node_t, rc_format_node, bfmt_no_options_t) {
 		",\"content\":", RC_JSON_RECT(node->content),
 		",\"clip\":", RC_JSON_RECT(node->clip)
 	);
+	const bgame_ui_element_t* decl = node->decl;
+	if (decl->focus.kind != BGAME_UI_FOCUS_NONE) {
+		bfmt_print(ctx, ",\"focus\":", decl->focus.kind == BGAME_UI_FOCUS_GROUP ? "\"group\"" : "\"target\"");
+	}
+	if (decl->focus.flags != 0) {
+		bfmt_print(ctx, ",\"flags\":[");
+		bool first = true;
+		for (size_t i = 0; i < sizeof(rc_focus_flag_names) / sizeof(rc_focus_flag_names[0]); ++i) {
+			if ((decl->focus.flags & (UINT32_C(1) << i)) == 0) { continue; }
+
+			bfmt_print(ctx, first ? "" : ",", RC_JSON_TEXT(rc_focus_flag_names[i]));
+			first = false;
+		}
+		bfmt_print(ctx, "]");
+	}
+	if (decl->focus.claims != 0) { bfmt_print(ctx, ",\"claims\":", decl->focus.claims); }
+	if (node->transition != NULL && node->transition->phase != BGAME_UI_TRANSITION_IDLE) {
+		bfmt_print(ctx, ",\"transition\":", RC_JSON_TEXT(bgame_ui_transition_phase_name(node->transition->phase)));
+	}
+	if (decl->transition.exiting) { bfmt_print(ctx, ",\"exiting\":true"); }
+	if (decl->content.draw != NULL) {
+		bfmt_print(ctx, ",\"draws\":", RC_JSON_TEXT(decl->content.debug_name != NULL ? decl->content.debug_name : "draw"));
+	}
+	if (node->description != NULL) { bfmt_print(ctx, ",\"description\":", RC_JSON_TEXT(node->description)); }
 	if (node->id != 0 && node->id == value.focused) { bfmt_print(ctx, ",\"focused\":true"); }
 	if (node->id != 0 && node->id == value.hovered) { bfmt_print(ctx, ",\"hovered\":true"); }
 	if (node->problems != NULL) {
@@ -154,4 +200,148 @@ BGAME_RC_COMMAND(ui_focus,
 	.help = "ui_focus: the focused element as ui_tree writes one, null without a focus",
 	.output = BGAME_RC_JSON,
 	.run = rc_ui_focus,
+);
+
+static bool
+rc_parse_id(const char* text, bgame_ui_id_t* id) {
+	char* end;
+	*id = (bgame_ui_id_t)strtoull(text, &end, 16);
+	return end != text && *end == '\0' && *id != 0;
+}
+
+static bool
+rc_ui_in_transition(const bgame_ui_inspect_node_t* node) {
+	if (node->decl->transition.exiting) { return true; }
+	if (node->transition == NULL) { return false; }
+
+	return node->transition->phase == BGAME_UI_TRANSITION_ENTERING
+		|| node->transition->phase == BGAME_UI_TRANSITION_EXITING;
+}
+
+static bool
+rc_ui_modal_leaving(const bgame_ui_inspect_node_t* tree) {
+	int exiting_depth = -1;
+	for (int i = 0; i <= tree->num_descendants; ++i) {
+		const bgame_ui_inspect_node_t* node = &tree[i];
+		if (node->depth <= exiting_depth) { exiting_depth = -1; }
+		if (exiting_depth < 0 && node->decl->transition.exiting) { exiting_depth = node->depth; }
+		if (exiting_depth < 0 || node->decl->focus.kind == BGAME_UI_FOCUS_NONE) { continue; }
+
+		if (node->decl->focus.flags & BGAME_UI_FOCUS_MODAL) { return true; }
+	}
+
+	return false;
+}
+
+static bool
+rc_ui_ready(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t* node) {
+	if (rc_ui_modal_leaving(tree)) { return false; }
+
+	int depth = node->depth;
+	for (const bgame_ui_inspect_node_t* itr = node; itr >= tree; --itr) {
+		if (itr->depth != depth) { continue; }
+
+		if (rc_ui_in_transition(itr)) { return false; }
+		--depth;
+	}
+
+	return true;
+}
+
+static bgame_rc_status_t
+rc_ui_wait_ready(bgame_rc_call_t* call) {
+	bgame_ui_id_t id;
+	if (!rc_parse_id(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_wait_ready <id>"); }
+
+	const bgame_ui_inspect_node_t* tree = bgame_ui_inspect_tree();
+	const bgame_ui_inspect_node_t* node = bgame_ui_inspect_find(tree, id);
+	return node != NULL && rc_ui_ready(tree, node) ? BGAME_RC_OK : BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(ui_wait_ready,
+	.help = "ui_wait_ready <id>: answer once the element is in the UI tree and takes input: neither it nor an "
+		"element around it is entering or leaving, and no modal is leaving. An id is as ui_tree writes it",
+	.run = rc_ui_wait_ready,
+);
+
+static bgame_rc_status_t
+rc_ui_wait_gone(bgame_rc_call_t* call) {
+	bgame_ui_id_t id;
+	if (!rc_parse_id(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_wait_gone <id>"); }
+
+	return bgame_ui_declared(id) ? BGAME_RC_PENDING : BGAME_RC_OK;
+}
+
+BGAME_RC_COMMAND(ui_wait_gone,
+	.help = "ui_wait_gone <id>: answer once the element is no longer in the UI tree. An id is as ui_tree writes it",
+	.run = rc_ui_wait_gone,
+);
+
+static bool
+rc_ui_aim(rc_ui_aim_t* aim, const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t* node) {
+	bgame_ui_rect_t clip = node->clip;
+	if (clip.width <= 0.f || clip.height <= 0.f) { return false; }
+
+	int width, height;
+	cf_app_get_size(&width, &height);
+	float scale_x = (float)width / tree->bounds.width;
+	float scale_y = (float)height / tree->bounds.height;
+	float x = aim->x / scale_x;
+	float y = aim->y / scale_y;
+	bool inside = x >= clip.x && x < clip.x + clip.width && y >= clip.y && y < clip.y + clip.height;
+	if (!aim->aimed || !inside) {
+		aim->aimed = true;
+		aim->x = (clip.x + clip.width * 0.5f) * scale_x;
+		aim->y = (clip.y + clip.height * 0.5f) * scale_y;
+		bgame_rc_input_move_pointer(aim->x, aim->y);
+		return false;
+	}
+	if (cf_mouse_x() != aim->x || cf_mouse_y() != aim->y) { return false; }
+
+	int num_over;
+	const bgame_ui_id_t* over = bgame_ui_over(&num_over);
+	bool under = false;
+	for (int i = 0; i < num_over; ++i) { under = under || over[i] == node->id; }
+	if (!under) { return false; }
+
+	bgame_ui_id_t target = 0;
+	int depth = node->depth;
+	for (const bgame_ui_inspect_node_t* itr = node; itr > tree && target == 0; --itr) {
+		if (itr->depth != depth) { continue; }
+
+		if (itr->decl->focus.kind == BGAME_UI_FOCUS_TARGET) { target = itr->id; }
+		--depth;
+	}
+
+	return target != 0 ? bgame_ui_hovered() == target : !rc_ui_modal_leaving(tree);
+}
+
+static bgame_rc_status_t
+rc_ui_click(bgame_rc_call_t* call) {
+	bgame_ui_id_t id;
+	if (!rc_parse_id(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_click <id>"); }
+
+	const bgame_ui_inspect_node_t* tree = bgame_ui_inspect_tree();
+	const bgame_ui_inspect_node_t* node = bgame_ui_inspect_find(tree, id);
+	if (node == NULL) { return bgame_rc_err(call, "no element ", RC_HEX_ID(id)); }
+
+	rc_ui_aim_t* aim = bgame_rc_state(call, sizeof(rc_ui_aim_t));
+	if (rc_ui_aim(aim, tree, node)) { return bgame_rc_input_click(call, CF_MOUSE_BUTTON_LEFT); }
+	if (bgame_rc_frame(call) < BGAME_RC_INPUT_ACK_FRAMES) { return BGAME_RC_PENDING; }
+
+	int num_over;
+	const bgame_ui_id_t* over = bgame_ui_over(&num_over);
+	return bgame_rc_err(
+		call,
+		"the pointer never landed on ", RC_HEX_ID(id),
+		": over ", RC_HEX_ID(num_over > 0 ? over[num_over - 1] : 0),
+		", hovered ", RC_HEX_ID(bgame_ui_hovered())
+	);
+}
+
+BGAME_RC_COMMAND(ui_click,
+	.help = "ui_click <id>: move the pointer onto the element, an id as ui_tree writes it, wait until the UI "
+		"has the pointer on it, then click the left button as click does. An err says what the pointer "
+		"is over and what is hovered instead, 0 for nothing",
+	.run = rc_ui_click,
 );

@@ -487,6 +487,10 @@ bgame_ui__configure(const bgame_ui_element_t* element) {
 	bgame_ui_node_t* node = ui_open;
 	node->decl = *element;
 	node->decl.content.debug_name = frame_strcpy(element->content.debug_name);
+	if (element->content.describe != NULL) {
+		element->content.describe(bgame_begin_str(), element->content.userdata);
+		node->description = bgame_end_str().chars;
+	}
 
 	if (!node_in_flow(node)) {
 		if (tree->last_floating != NULL) {

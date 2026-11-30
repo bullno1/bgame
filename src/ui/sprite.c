@@ -34,12 +34,25 @@ render_sprite(const bgame_ui_box_t* box, void* userdata) {
 	}
 }
 
+static void
+describe_sprite(bfmt_stream_t* out, void* userdata) {
+	const bgame_ui_sprite_config_t* config = userdata;
+	const CF_Sprite* sprite = config->sprite;
+	bfmt_print(
+		out,
+		sprite->name != NULL ? sprite->name : "",
+		sprite->animation_name != NULL ? " " : "",
+		sprite->animation_name != NULL ? sprite->animation_name : ""
+	);
+}
+
 bgame_ui_content_t
 bgame_ui_sprite(bgame_ui_sprite_config_t config) {
 	return (bgame_ui_content_t){
 		.draw = render_sprite,
 		.userdata = bgame_make_frame_copy(config),
 		.debug_name = "sprite",
+		.describe = describe_sprite,
 	};
 }
 
