@@ -12,12 +12,6 @@
 #include "input.h"
 
 #define RC_CHORD_MAX 8
-#define RC_NAME_MAX 32
-
-typedef struct {
-	const char* name;
-	int value;
-} rc_name_t;
 
 typedef struct {
 	int count;
@@ -41,8 +35,8 @@ typedef struct {
 } rc_input_t;
 
 #define CF_ENUM(K, V) { #K, CF_##K },
-static const rc_name_t rc_key_names[] = { CF_KEY_BUTTON_DEFS };
-static const rc_name_t rc_button_names[] = { CF_MOUSE_BUTTON_DEFS };
+static const bgame_rc_input_name_t rc_key_names[] = { CF_KEY_BUTTON_DEFS };
+static const bgame_rc_input_name_t rc_button_names[] = { CF_MOUSE_BUTTON_DEFS };
 #undef CF_ENUM
 
 static const char rc_key_prefix[] = "KEY_";
@@ -245,9 +239,9 @@ rc_window_id(void) {
 	return window != NULL ? SDL_GetWindowID(window) : 0;
 }
 
-static bool
-rc_find_name(
-	const rc_name_t* names, size_t num_names, size_t prefix_len,
+bool
+bgame_rc_input_find_name(
+	const bgame_rc_input_name_t* names, size_t num_names, size_t prefix_len,
 	const char* text, size_t len,
 	int* value
 ) {
@@ -260,6 +254,34 @@ rc_find_name(
 	}
 
 	return false;
+}
+
+const char*
+bgame_rc_input_name_of(
+	const bgame_rc_input_name_t* names, size_t num_names, size_t prefix_len,
+	int value
+) {
+	size_t index = 0;
+	while (names[index].value != value) {
+		++index;
+		CF_ASSERT(index < num_names);
+	}
+
+	return names[index].name + prefix_len;
+}
+
+void
+bgame_rc_input_next_name(const char** chord, char name[BGAME_RC_INPUT_NAME_MAX]) {
+	const char* text = *chord;
+	while (*text == ' ' || *text == '\t') { ++text; }
+	size_t len = strcspn(text, "+");
+	const char* next = text + len;
+	while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t')) { --len; }
+
+	if (len > BGAME_RC_INPUT_NAME_MAX - 1) { len = BGAME_RC_INPUT_NAME_MAX - 1; }
+	memcpy(name, text, len);
+	name[len] = '\0';
+	*chord = *next == '\0' ? NULL : next + 1;
 }
 
 static void
@@ -310,21 +332,14 @@ rc_parse_chord(bgame_rc_call_t* call, const char* usage, rc_chord_t* chord) {
 		return false;
 	}
 
-	while (true) {
-		while (*text == ' ' || *text == '\t') { ++text; }
-		size_t len = strcspn(text, "+");
-		const char* next = text + len;
-		while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t')) { --len; }
-
-		char name[RC_NAME_MAX];
-		size_t name_len = len < sizeof(name) - 1 ? len : sizeof(name) - 1;
-		memcpy(name, text, name_len);
-		name[name_len] = '\0';
+	while (text != NULL) {
+		char name[BGAME_RC_INPUT_NAME_MAX];
+		bgame_rc_input_next_name(&text, name);
 
 		int key;
-		bool known = rc_find_name(
+		bool known = bgame_rc_input_find_name(
 			rc_key_names, sizeof(rc_key_names) / sizeof(rc_key_names[0]), sizeof(rc_key_prefix) - 1,
-			text, len,
+			name, strlen(name),
 			&key
 		);
 		if (!known) {
@@ -347,10 +362,9 @@ rc_parse_chord(bgame_rc_call_t* call, const char* usage, rc_chord_t* chord) {
 		chord->keys[chord->count] = scancode;
 		chord->mods[chord->count] = mods;
 		++chord->count;
-
-		if (*next == '\0') { return true; }
-		text = next + 1;
 	}
+
+	return true;
 }
 
 static void
@@ -392,13 +406,10 @@ rc_chord_released(const rc_chord_t* chord) {
 
 static const char*
 rc_key_name(int key) {
-	size_t index = 0;
-	while (rc_key_names[index].value != key) {
-		++index;
-		CF_ASSERT(index < sizeof(rc_key_names) / sizeof(rc_key_names[0]));
-	}
-
-	return rc_key_names[index].name + sizeof(rc_key_prefix) - 1;
+	return bgame_rc_input_name_of(
+		rc_key_names, sizeof(rc_key_names) / sizeof(rc_key_names[0]), sizeof(rc_key_prefix) - 1,
+		key
+	);
 }
 
 bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
@@ -591,7 +602,7 @@ static bgame_rc_status_t
 rc_click(bgame_rc_call_t* call) {
 	const char* name = bgame_rc_args(call);
 	int button = CF_MOUSE_BUTTON_LEFT;
-	bool known = name[0] == '\0' || rc_find_name(
+	bool known = name[0] == '\0' || bgame_rc_input_find_name(
 		rc_button_names, sizeof(rc_button_names) / sizeof(rc_button_names[0]), sizeof(rc_button_prefix) - 1,
 		name, strlen(name),
 		&button

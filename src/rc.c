@@ -55,6 +55,7 @@ struct rc_connection_s {
 	int timeout;
 	int in_len;
 	char in[RC_LINE_MAX];
+	int gamepad;
 	barray(char) out;
 	size_t out_sent;
 	barray(char) result;
@@ -437,6 +438,11 @@ bgame_rc_state(bgame_rc_call_t* call, size_t size) {
 	return call->state;
 }
 
+int*
+bgame_rc_gamepad_selection(bgame_rc_call_t* call) {
+	return &call->connection->gamepad;
+}
+
 static const bgame_rc_command_t*
 rc_find_command(const char* name) {
 	AUTOLIST_FOREACH(entry, bgame__rc_command_list) {
@@ -646,6 +652,7 @@ rc_close_connection(rc_connection_t* connection) {
 	connection->eof = false;
 	connection->skipping = false;
 	connection->timeout = 0;
+	connection->gamepad = 0;
 	connection->in_len = 0;
 	connection->out_sent = 0;
 	barray_clear(connection->out);
@@ -794,6 +801,7 @@ bgame_rc_stop(void) {
 		barray_free(connection->result, bgame_default_allocator);
 		bgame_free(connection->coro, bgame_default_allocator);
 	}
+	bgame_rc_gamepad_stop();
 
 	for (size_t i = 0; i < barray_len(rc->events); ++i) {
 		barray_free(rc->events[i].retained, bgame_default_allocator);

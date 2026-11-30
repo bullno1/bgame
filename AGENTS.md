@@ -77,9 +77,10 @@ project's. They show a rule at work and how it was checked; none of it is part o
 
 ## Topics
 
-- `.agents/build.md`: the first build or run of a session: the watcher and ninja, the game in a
-  headless compositor, input without a display. Also CI, the static, steamrt, appimage, web and
-  msvc builds, where SDL and OpenSSL come from, generated shader headers.
+- `.agents/build.md`: the first build or run of a session: the watcher and ninja, the game on
+  the sandbox's display or in a headless compositor, input from a session. Also CI, the static,
+  steamrt, appimage, web and msvc builds, where SDL and OpenSSL come from, generated shader
+  headers.
 - `.agents/app-scenes.md`: the app's setup in `main.c` (window, asset and user directory mounts,
   PhysFS write paths); writing a scene: `SCENE_VAR`, what `init` guards on a reinit, the reload
   hooks, scene arguments, a switch against a push; anything that must survive a hot reload.
@@ -100,9 +101,9 @@ project's. They show a rule at work and how it was checked; none of it is part o
   uniform declarations, the shader language server, `glslangValidator`.
 - `.agents/rc.md`: the remote control channel (`--rc`): the protocol, commands, a command of one
   scene, changing the scene and waiting for one, events and the log sent as one, injected keys
-  and mouse, the screenshot, the dump of the UI tree, the waits on a UI element and the click on
-  one, a coroutine command across a reload, the count of reloads and the wait for one after an
-  edit, quitting the app, the transport.
+  and mouse, virtual gamepads, the screenshot, the dump of the UI tree, the waits on a UI
+  element and the click on one, a coroutine command across a reload, the count of reloads and
+  the wait for one after an edit, quitting the app, the transport.
 
 ## Keeping the notes
 

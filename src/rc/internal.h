@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 struct bgame_scene_s;
+struct bgame_rc_call_s;
 
 typedef uintptr_t bgame_rc_handle_t;
 
@@ -25,6 +26,12 @@ typedef enum {
 
 void
 bgame_rc_cancel_scene_calls(const struct bgame_scene_s* scene, const char* reason);
+
+int*
+bgame_rc_gamepad_selection(struct bgame_rc_call_s* call);
+
+void
+bgame_rc_gamepad_stop(void);
 
 #if BGAME_RC_SUPPORTED
 

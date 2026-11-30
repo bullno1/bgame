@@ -1,23 +1,40 @@
 # Build and run
 
-## Running headless, and the watcher
+## Running the game in a session, and the watcher
 
-Background agent sessions have no X display, but the sandbox has the GPU and a Wayland socket,
-so the game runs for real inside a headless compositor of the agent's own: `weston
---backend=headless --renderer=gl --socket=<name> --debug`, then the loader with
-`WAYLAND_DISPLAY=<name> SDL_VIDEODRIVER=wayland` from the project root. A picture of the
-game is asked of the game over the remote control channel (`rc.md`); only what dear imgui
-draws needs `weston-screenshooter` under the same `WAYLAND_DISPLAY` (it comes out flipped
-vertically; only tried with the compositor started with `--debug`). Nothing can inject input
-there from outside (no uinput, no Xwayland for `xdotool`), so a press or a click is sent
-over the remote control channel (`rc.md`: start the game with `--rc=<path>` and ask it
-for `help`), which pushes synthetic SDL events from inside the process. What it has no
-command for yet, a stick above all, is driven by a temporary hook behind an environment
+A background agent session has a display: the sandbox runs a nested weston of its own, named by
+the `WAYLAND_DISPLAY` of the session's environment (`wayland-0`), with the GPU behind it and no
+X. A test game goes there by default, by the user's word on 2026-12-01: the loader with
+`SDL_VIDEODRIVER=wayland` from the project root, nothing to start before it, and only the game
+to stop, by the process id recorded at its start. The window is the game's own size (800 by
+600), takes the keyboard focus when it opens (a bare SDL window did that day), and the user can
+watch it. That weston is not among the sandbox's processes, so no session can stop it, and every
+session's game is a window on the one display. A game left alone on it for eight minutes was
+still running, where a headless weston stops one after five; whether the user's own input kept
+it awake is not known. Until that day these notes sent every game into a headless compositor of
+the session's own, which is now the fallback, for a picture with dear imgui in it or a window of
+a chosen size: `weston --backend=headless --renderer=gl --socket=<name> --debug --idle-time=0
+--width=<w> --height=<h>`, then the loader with `WAYLAND_DISPLAY=<name>` as well. Three things
+differ in it. Without `--idle-time=0` it goes idle 300 seconds after its start, having no input
+device to keep it awake, and stops repainting; the game then blocks for good in its present (the
+main thread in `cf_sdlgpu_blit_canvas`, waiting on the compositor) and answers nothing, seen
+twice on 2026-12-01 and again after 20 seconds with `--idle-time=20`. A window in it never has
+the keyboard focus, and SDL then drops what a joystick device reports (`rc.md` has what that
+means for a gamepad). And it is the session's to name and to stop: a socket name of its own, and
+its process id recorded like the game's. A picture of the game is asked of the game over the
+remote control channel (`rc.md`); only what dear imgui draws needs `weston-screenshooter` under
+the same `WAYLAND_DISPLAY`, which the sandbox's display refuses ("Output capture error:
+unauthorized") and a headless weston started with `--debug` allows (it comes out flipped
+vertically). Nothing can inject input from outside on either (no uinput, no Xwayland for
+`xdotool`), so a press, a click or a gamepad is sent over the remote control channel (`rc.md`:
+start the game with `--rc=<path>` and ask it for `help`), which pushes synthetic SDL events from
+inside the process. What it has no command for yet, typed text above all, is driven by a
+temporary hook behind an environment
 variable, removed afterwards, or handed to the user with an explicit checklist. The loader's output is block buffered when it goes to a file, so run it under
-`stdbuf -oL` to read the log while it runs. Give the compositor a socket name of the session's own and stop it and the game by the
-process ids recorded at their start: sessions share one sandbox, so `pkill -x weston` or a
-compositor "already running" may be another session's (found on 2026-11-29, with two at
-work), and `pkill -f` on a command line also kills the shell that runs it. UI logic alone can
+`stdbuf -oL` to read the log while it runs. Stop by process id and never by name: sessions share one sandbox, so `pkill -x weston`, `pkill
+-x` of the game or a compositor "already running" may be another session's (found on
+2026-11-29, with two at work), and `pkill -f` on a command line also kills the shell that
+runs it. UI logic alone can
 be driven without a window by linking the composite's sources against `libbgame.a` and
 `libcute.so` from the `bin` directory with a stub `ui_frame`, as long as nothing measures text.
 The same link drives bgame's own UI core (`bgame_allocator_init`, then

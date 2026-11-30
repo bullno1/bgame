@@ -368,7 +368,78 @@
   used a skill, a movement key moved the player, a chord of four took five frames (before
   the waits, which make it longer), and
   a chord cancelled by its connection closing left its first key free to be pressed
-  again. Not tried: relative mouse mode (free look, the radial's grab), a gamepad, text.
+  again. Not tried: relative mouse mode (free look, the radial's grab), text.
+- Gamepads are a unit of their own, `src/rc/gamepad.c`, added on 2026-12-01. The channel
+  has four of its own, each an SDL virtual joystick of the gamepad type: a device inside
+  the process's SDL, which no other process sees, and which CF opens and gives a player
+  like any pad. The device is there so that a pad has a slot: CF keeps buttons and axes
+  per slot and drops the event of an id it holds no slot for. What a command changes is
+  not the device's state but a pushed `SDL_EVENT_GAMEPAD_*` event with the device's id,
+  as a key is a pushed event: SDL drops a joystick's press while the app has a window
+  and no keyboard focus, and a window in a headless compositor never has it, nor has a
+  game left in the background while a terminal sends the commands. Tried that day in a
+  bare SDL program: a press set on the device (`SDL_SetJoystickVirtualButton`) never
+  came under headless weston and came on the sandbox's display, where the window was
+  focused; a pushed event came both times. The device's own state stays at rest, and nothing reads
+  it, since CF builds a pad's state from events alone.
+- A gamepad is plugged in and unplugged by a command, never at the start and never by
+  the first press, because a plug is an event the app sees and it decides the slots.
+  CF gives a new pad the first free player and never moves one, so a pad plugged in
+  behind a real one is player 1, which an app that reads player 0 ignores, and one
+  plugged in first holds player 0 against a real pad that comes later, which then
+  keeps its player even after the unplug, until it is plugged in again. The plug
+  answers with the player, once CF has one for it: CF takes a pad in the pump after
+  its attach and an event before that is dropped, so the wait is in this one command.
+  Plugged in already, it answers the same player at once. The unplug answers once CF
+  has let go, since CF fills slots before it frees them in a pump: an unplug and a
+  plug sent together would otherwise find the old slot still taken. An unplugged pad
+  needs no release, CF zeroes the slot. Which slot is rc's is asked without the pad's
+  name: CF has opened the device, SDL has a player index for its id, and CF says that
+  player is connected. The name was the first test and failed for every pad but the
+  first: SDL finds a virtual pad's mapping by a GUID that carries nine characters of
+  the name, and the gamepad's name is the mapping's, so pads whose names differ behind
+  the ninth character all read as the first one plugged in. Hence the index is at the
+  name's front. A plug is refused when SDL's gamepad subsystem is off, which an app on
+  CF never is; the attach crashes inside SDL there.
+- The index of a gamepad is rc's, not CF's player: it is the script's name for the
+  pad, while the player follows from the order of the plugs and from real pads. Which
+  one a connection's commands act on is the connection's (`gamepad_select`, 0 until
+  set), so a script with one pad never names it and two connections drive two pads at
+  once. That selection is in the core's connection, zeroed when it closes, and the
+  unit reaches it through `src/rc/internal.h`: a unit of commands is not told of a
+  closed connection, and the next one takes the slot. The pads themselves are the
+  channel's, like held keys: any connection drives or unplugs one, a reload keeps
+  them (the devices and CF's slots are the host's, the ids and the held buttons are
+  persisted), and a stop unplugs them all. The selection took the padding behind the
+  connection's input buffer, so the state's size did not change.
+- A button and an axis are named as CF names them, from `CF_JOYPAD_BUTTON_DEFS` and
+  `CF_JOYPAD_AXIS_DEFS`, and CF's numbers are SDL's, since it passes the event's number
+  through: no map back as the keys need. The lookup of a name and the split of a chord
+  are the input unit's, shared through `src/rc/input.h`. A tap has the waits of a key
+  tap for the same reason, a pad's state being overwritten within a pump, and the same
+  release in its cleanup; held buttons are a bit each per pad, so a hold is not
+  pressed twice and a tap of a held button leaves it down. An axis is a level: it
+  stays until set again, and a line sets several at once, because a stick is two axes
+  and a frame between them is a direction nobody asked for, which a radial reads as a
+  selection. The command answers once CF reads the values, so two lines are a
+  trigger's press and release in two pumps. A stick is -1 to 1 with y down, a trigger
+  0 to 1. `gamepad_release` without a name also puts every axis at 0.
+- Checked in the game on 2026-12-01 with `gamepad.py` of the game's scratch checks, 110
+  assertions, in a headless compositor and again on the sandbox's display: the
+  selection per connection and its reset
+  with the slot, every command refused on a pad not plugged in, the d-pad moving the
+  menu's focus and `a` starting a run, the d-pad making the moves the keys make from
+  the same seed, a trigger pressed and let go a turn and one at 0.4 none, two presses
+  sent in one write two turns, a held direction repeating, a tap of it leaving it
+  down, the right stick turning the view and a release putting it back (pictures),
+  the left stick opening the game's radial on an item and on another, a second pad as
+  player 1 whose buttons the game ignores, pad 1 plugged in first as player 0 and
+  then driving the game, four at once, an unplug with a button held, an unplug and a
+  plug in one write, a tap cut short by its connection releasing its button, and
+  across a real reload the pads, the players, the selections, a held button and a
+  pushed stick. A `quit` with two plugged in and one holding a button ended the game
+  cleanly. Not tried: a real pad beside a virtual one (the sandbox has no input
+  devices), a ninth pad, any platform but Linux.
 - The screenshot is a third unit of the kind, `src/rc/screenshot.c`: a readback of the
   app canvas, started in the frame of the command. `bgame_rc_update` runs before the
   scene's update, so the canvas then holds the last frame that was finished, and the
