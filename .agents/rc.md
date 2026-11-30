@@ -73,9 +73,69 @@
   step, so a reload has nothing to carry: the definitions compared are both the new
   module's. `bgame_rc_update` runs before the scene's update, so a scoped command sent
   right behind the input that changes the scene is still refused, for a frame or more:
-  the retained `scene` event is the wait. A command that asks for the change itself
-  can be the wait instead: polled, it asks on its first call and answers on its
-  second, since the scene's update of the frame between has made the change.
+  the retained `scene` event is the wait, and `scene_wait` for a client that reads no
+  events. A command that asks for the change itself
+  can be the wait instead: it asks, lets one update pass and answers, since the
+  scene's update of the frame between has made the change. As a coroutine that is one
+  yield at a named point, the first resume being in the update of the spawn; polled,
+  it is the second call. The wait is the one update and not a condition on the scene:
+  a scene restarted by a switch to itself is already the current one when it is
+  asked for.
+- The scenes are navigated over the channel, since 2026-12-01, by the manager's four
+  calls as commands: a switch, a push, a pop and the restart of the current scene. The
+  two with a name are the `_by_name` calls, so the scene starts with a zeroed argument,
+  which every scene has to take anyway; a start with data is a command of the app's,
+  which alone can make the argument from text. They are for a scene nothing leads to,
+  a test scene, and for putting the app in a known place before a script. They are in
+  `src/scene.c` beside the `scene` event and not a unit on the public API like the
+  dumps, because a refusal reads the stack, its size and the pending change, none of
+  it public.
+- Each refuses what the manager only logs before doing something else: an unknown
+  name ends in the empty scene, and so does a pop of the only scene, where the app
+  draws nothing and nothing in it leads out (a push over the channel does); a push of
+  a scene already in the stack, or onto a full one, is dropped. Every stack can be
+  built without the empty scene on the way, so refusing that pop takes nothing away.
+  The app's own pop is not refused: an app whose scene pops itself at its end lands in
+  the empty scene when a switch over the channel had put that scene at the bottom.
+- A change is asked for and made by the scene's update of the same frame, and a second
+  request before that update replaces the first. So a navigation command waits until
+  no change is pending, judges the stack as it then is, asks, lets one update pass and
+  answers with the current scene. Two connections that ask in one update each get
+  their change, in the order of the connections, and a command sent behind an input
+  that changed the scene acts on the scene the input led to. What it cannot wait out
+  is a change asked after its own in the same update by code that does not wait, a
+  command of the app's that switches at once: it then finds another scene than the
+  one it asked for and answers `err`, the scene it was sent for never having run. The
+  restart cannot tell, its scene having the same name either way. A `timeout` shorter
+  than the two calls a change takes ends the command with its `err` and the change is
+  still made. All are polled, with a flag and the expected name as state, and the name
+  is interned, which the host keeps, so a reload has nothing to carry.
+- `scene_wait <name>` answers once that scene is the current one and no change is
+  pending: a scene about to end is not waited for. It is the wait of a client that
+  cannot read the retained `scene` event, a script sent line by line, and with a
+  `timeout` it is the check that an input leads to a scene: the click, the wait, and
+  the `err` of the timeout is the failure. A level answered by a reply, as
+  `wait_reload` is against `reload`. An unknown name is refused, since the wait could
+  not end. Two limits: a wrong scene shows as the timeout only, since a way to a scene
+  may lead through another, and a restart is not seen, the name being the same before
+  and after, which the event does show.
+- `scene_list` prints the stack from its bottom and then the scenes not in it, those in
+  the order of the link, which means nothing. The depth counts the scenes, not the
+  slots: an app that pushes its first scene leaves the slot under it empty.
+- Checked on 2026-12-01 in a driver with eight scenes that record their hooks, 77
+  checks: every refusal with the stack and the hooks untouched and nothing logged by
+  the manager, the hooks of each change in order, a switch to itself and to a scene
+  three lower, the argument given again by a restart and zeroed by a switch, seven
+  deep and the eighth refused, the wait from a second connection and on a suspended
+  scene, the event ahead of the `ok`, and, with a command that stalls the loop so that
+  two connections' lines meet in one update, two switches both made, a push and a pop,
+  a switch replaced by one made at once, and a pop and a push judged after the change
+  they waited for. In the game: the scratch scene reached and photographed, a click on
+  New Game then `scene_wait dungeon` answered in 0.07 s with a command of the dungeon
+  right behind it, a restart starting the run over from its argument, a pop to the
+  menu and a push continuing the saved run at its turn, a wait pending through a real
+  reload, and a run ended in a dungeon switched to from the menu, which left the app
+  in the empty scene until a push of the menu.
 - A connection can limit its commands: `timeout <frames>` sets the limit, 0 removes it,
   and a command still pending after that many frames, the count `bgame_rc_frame` gives
   it, is cancelled as a closed connection cancels it, cleanup section and all, and
@@ -148,7 +208,14 @@
 - What `help` does not say about bgame's own events. `log` is every line of
   the log down to trace, from a blog logger added at the start and again after every
   reload, since `bgame_log_init` sets blog up anew in each module (blog cannot remove
-  one, so a flag silences it after a stop). On the main thread with no line being
+  one, so a flag silences it after a stop). `subscribe` takes no level and the
+  channel filters nothing, by the user's decision on 2026-12-01: every line starts
+  with its level, so a client drops what it does not want, behind `socat` with
+  `grep -v '^! log \(trace\|debug\)'`, and on a local socket a filter in the game
+  would save nothing worth its state per connection. What was weighed against it: a line is
+  formatted for every subscriber's sake whatever its level, and a line from another
+  thread is queued with nobody subscribed, so unwanted ones can fill the 16 KB queue
+  ahead of wanted ones. On the main thread with no line being
   written it emits at once, which keeps a log line in order with the other events. A
   line from another thread, or from a formatter while a print or an emit is being
   written, goes into a fixed 16 KB queue under a spin lock, emptied by
@@ -398,5 +465,5 @@
   dialog answered when the dialog was gone (0.3 s), a dialog opened and confirmed in one write (0.4 s, the run
   started), and the dump and a wait after a real reload. Not tried: a window whose UI
   zoom is not one, where the scaling does something.
-- Not there yet: the Windows transport, a wait on a scene by name, and an event that
-  knows its scene, so that its retained line does not outlive the scene.
+- Not there yet: the Windows transport, and an event that knows its scene, so that its
+  retained line does not outlive the scene.

@@ -67,7 +67,8 @@
   scene stack entry, so it survives a push on top, a hot reload, and `bgame_reload_scene`, and
   `SCENE_ARG()` reads it for the scene's whole life (zero when none was given). Plain data by
   value only, like an op. The `_by_name` variants are for a name from outside the code (the F12
-  switcher). The entry holds up to `BGAME_SCENE_ARG_MAX` bytes; a larger argument fails to
+  switcher, the remote control commands of `rc.md`), and the caller checks it: an unknown
+  name is logged and ends in the empty scene. The entry holds up to `BGAME_SCENE_ARG_MAX` bytes; a larger argument fails to
   compile.
 - A scene runs at most once in the stack, since its `SCENE_VAR`s and statics are one copy
   per scene, not per entry. A switch to a scene that sits lower in the stack unwinds to
@@ -75,4 +76,7 @@
   `cleanup` must work from a suspended scene) and it is initialized anew in its slot with
   the new argument, Android's `CLEAR_TOP` without `singleTop`. A push of a scene already in
   the stack is refused with an error. Returning to a lower scene with its state intact is
-  a pop, never a switch.
+  a pop, never a switch. Code that starts a scene from wherever the app is asks
+  `bgame_scene_in_stack(name)` first: a switch when it is, which unwinds to its slot and
+  keeps what is under it, a push when it is not. Asking whether it is the current one
+  is not enough once anything can be pushed over it, and remote control can.

@@ -222,6 +222,11 @@ bgame__scene_arg(const bgame_scene_def_t* def, size_t size) {
 	return current_entry->arg;
 }
 
+bool
+bgame__scene_in_stack(const bgame_scene_def_t* def) {
+	return bgame_find_scene_in_stack(bgame_find_scene_by_def(def).name) >= 0;
+}
+
 bgame_scene_state_t
 bgame_current_scene_state(void) {
 	return bgame_scene_mgr.scene_state;
@@ -430,3 +435,166 @@ bgame_list_scenes(bgame_scene_reg_t** scenes_out, int* num_scenes_out) {
 		}
 	}
 }
+
+// rc {{{
+
+typedef struct {
+	bool asked;
+	const char* expected;
+} bgame_scene_rc_state_t;
+
+static bool
+bgame_scene_is_listed(const char* name) {
+	size_t name_len = strlen(name);
+	AUTOLIST_FOREACH(entry, bgame_scene_list) {
+		if (entry->value_addr == &bgame_scene_bgame__empty) { continue; }
+		if (entry->name_length == name_len && strncmp(entry->name, name, name_len) == 0) { return true; }
+	}
+
+	return false;
+}
+
+static bgame_rc_status_t
+bgame_scene_rc_changed(bgame_rc_call_t* call, const bgame_scene_rc_state_t* state) {
+	const char* current = bgame_current_scene().name;
+	if (current != state->expected) {
+		return bgame_rc_err(call, "another change of scene replaced this one: now in ", current);
+	}
+
+	return bgame_rc_ok(call, current);
+}
+
+static bgame_rc_status_t
+bgame_scene_rc_list(bgame_rc_call_t* call) {
+	int depth = 0;
+	for (int i = 0; i <= bgame_scene_mgr.current_scene_index; ++i) {
+		const char* name = bgame_scene_mgr.scene_stack[i].name;
+		if (name == NULL) { continue; }
+
+		bgame_rc_print(call, name, " stack=", ++depth);
+	}
+
+	AUTOLIST_FOREACH(entry, bgame_scene_list) {
+		if (entry->value_addr == &bgame_scene_bgame__empty) { continue; }
+		if (bgame_find_scene_in_stack(entry->name) >= 0) { continue; }
+
+		bgame_rc_print(call, entry->name);
+	}
+
+	return bgame_rc_ok(call, bgame_current_scene().name);
+}
+
+BGAME_RC_COMMAND(scene_list,
+	.help = "scene_list: every scene a line, the stack first from its bottom with stack=<depth> behind "
+		"the name, then the scenes not in it; answers with the current scene",
+	.run = bgame_scene_rc_list,
+);
+
+static bgame_rc_status_t
+bgame_scene_rc_switch(bgame_rc_call_t* call) {
+	bgame_scene_rc_state_t* state = bgame_rc_state(call, sizeof(*state));
+	if (state->asked) { return bgame_scene_rc_changed(call, state); }
+
+	const char* name = bgame_rc_args(call);
+	if (!bgame_scene_is_listed(name)) { return bgame_rc_err(call, "unknown scene: ", name); }
+	if (bgame_scene_mgr.scene_op != BGAME_RUN_SCENE) { return BGAME_RC_PENDING; }
+
+	state->asked = true;
+	state->expected = sintern(name);
+	bgame_switch_scene_by_name(state->expected);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(scene_switch,
+	.help = "scene_switch <name>: replace the current scene with one started without an argument, "
+		"unwinding to it when it is lower in the stack; answers with the current scene once it runs",
+	.run = bgame_scene_rc_switch,
+);
+
+static bgame_rc_status_t
+bgame_scene_rc_push(bgame_rc_call_t* call) {
+	bgame_scene_rc_state_t* state = bgame_rc_state(call, sizeof(*state));
+	if (state->asked) { return bgame_scene_rc_changed(call, state); }
+
+	const char* name = bgame_rc_args(call);
+	if (!bgame_scene_is_listed(name)) { return bgame_rc_err(call, "unknown scene: ", name); }
+	if (bgame_scene_mgr.scene_op != BGAME_RUN_SCENE) { return BGAME_RC_PENDING; }
+
+	if (bgame_find_scene_in_stack(name) >= 0) {
+		return bgame_rc_err(call, name, " is already in the stack: switch to it or pop");
+	}
+	if (bgame_scene_mgr.current_scene_index >= BGAME_SCENE_STACK_SIZE - 1) {
+		return bgame_rc_err(call, "the scene stack is full");
+	}
+
+	state->asked = true;
+	state->expected = sintern(name);
+	bgame_push_scene_by_name(state->expected);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(scene_push,
+	.help = "scene_push <name>: suspend the current scene and start one without an argument on top of it; "
+		"answers with the current scene once it runs",
+	.run = bgame_scene_rc_push,
+);
+
+static bgame_rc_status_t
+bgame_scene_rc_pop(bgame_rc_call_t* call) {
+	bgame_scene_rc_state_t* state = bgame_rc_state(call, sizeof(*state));
+	if (state->asked) { return bgame_scene_rc_changed(call, state); }
+	if (bgame_scene_mgr.scene_op != BGAME_RUN_SCENE) { return BGAME_RC_PENDING; }
+
+	int index = bgame_scene_mgr.current_scene_index;
+	if (index == 0 || bgame_scene_mgr.scene_stack[index - 1].name == NULL) {
+		return bgame_rc_err(call, "no scene below ", bgame_current_scene().name);
+	}
+
+	state->asked = true;
+	state->expected = bgame_scene_mgr.scene_stack[index - 1].name;
+	bgame_pop_scene();
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(scene_pop,
+	.help = "scene_pop: end the current scene and resume the one below it; "
+		"answers with the current scene once it runs",
+	.run = bgame_scene_rc_pop,
+);
+
+static bgame_rc_status_t
+bgame_scene_rc_reload(bgame_rc_call_t* call) {
+	bgame_scene_rc_state_t* state = bgame_rc_state(call, sizeof(*state));
+	if (state->asked) { return bgame_scene_rc_changed(call, state); }
+	if (bgame_scene_mgr.scene_op != BGAME_RUN_SCENE) { return BGAME_RC_PENDING; }
+
+	const char* name = bgame_scene_mgr.scene_stack[bgame_scene_mgr.current_scene_index].name;
+	if (name == NULL) { return bgame_rc_err(call, "no scene to restart"); }
+
+	state->asked = true;
+	state->expected = name;
+	bgame_reload_scene();
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(scene_reload,
+	.help = "scene_reload: restart the current scene with the argument it was started with; "
+		"answers with the current scene once it runs",
+	.run = bgame_scene_rc_reload,
+);
+
+static bgame_rc_status_t
+bgame_scene_rc_wait(bgame_rc_call_t* call) {
+	const char* name = bgame_rc_args(call);
+	if (!bgame_scene_is_listed(name)) { return bgame_rc_err(call, "unknown scene: ", name); }
+	if (bgame_scene_mgr.scene_op != BGAME_RUN_SCENE) { return BGAME_RC_PENDING; }
+
+	return strcmp(bgame_current_scene().name, name) == 0 ? BGAME_RC_OK : BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(scene_wait,
+	.help = "scene_wait <name>: answer once the scene is the current one and no change of scene is pending",
+	.run = bgame_scene_rc_wait,
+);
+
+// }}}

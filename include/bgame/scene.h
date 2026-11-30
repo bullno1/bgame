@@ -134,6 +134,9 @@ typedef struct bgame_scene_arg_s {
 		BGAME__SCENE_ARG_SIZE(BCONCAT(scene_, BCONCAT(NAME, _arg_t))) \
 	))
 
+#define bgame_scene_in_stack(NAME) \
+	bgame__scene_in_stack(&BCONCAT(bgame_scene_, NAME))
+
 void
 bgame__switch_scene(const bgame_scene_def_t* def, bgame_scene_arg_t arg);
 
@@ -142,6 +145,9 @@ bgame__push_scene(const bgame_scene_def_t* def, bgame_scene_arg_t arg);
 
 const void*
 bgame__scene_arg(const bgame_scene_def_t* def, size_t size);
+
+bool
+bgame__scene_in_stack(const bgame_scene_def_t* def);
 
 /**
  * Switch to a scene by name, without an argument.
