@@ -5,6 +5,7 @@
 #include <bgame/reloadable.h>
 #include <bfmt_log.h>
 #include <barray.h>
+#include <cute_app.h>
 #include <cute_defines.h>
 #include <cute_c_runtime.h>
 #include <cute_multithreading.h>
@@ -1024,4 +1025,15 @@ rc_unsubscribe(bgame_rc_call_t* call) {
 BGAME_RC_COMMAND(unsubscribe,
 	.help = "unsubscribe <event>: stop sending the event's lines to this connection",
 	.run = rc_unsubscribe,
+);
+
+static bgame_rc_status_t
+rc_quit(bgame_rc_call_t* call) {
+	cf_app_signal_shutdown();
+	return bgame_rc_ok(call);
+}
+
+BGAME_RC_COMMAND(quit,
+	.help = "quit: end the app as closing its window does; the connection closes once it has stopped",
+	.run = rc_quit,
 );

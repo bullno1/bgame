@@ -73,7 +73,9 @@
   step, so a reload has nothing to carry: the definitions compared are both the new
   module's. `bgame_rc_update` runs before the scene's update, so a scoped command sent
   right behind the input that changes the scene is still refused, for a frame or more:
-  the retained `scene` event is the wait.
+  the retained `scene` event is the wait. A command that asks for the change itself
+  can be the wait instead: polled, it asks on its first call and answers on its
+  second, since the scene's update of the frame between has made the change.
 - A connection can limit its commands: `timeout <frames>` sets the limit, 0 removes it,
   and a command still pending after that many frames, the count `bgame_rc_frame` gives
   it, is cancelled as a closed connection cancels it, cleanup section and all, and
@@ -183,6 +185,23 @@
   the game across real reloads: a wait sent before the write answered half a second
   after it behind its two events, and one for the count after that stayed pending
   through the first reload and answered on the second.
+- `quit` ends the app, and it is the window's close button: `cf_app_signal_shutdown`,
+  so the frame of the command is finished and the app's `cleanup` runs as on any
+  exit. It asks nothing of the app, which is why it is bgame's: whatever an app must
+  do before it ends, closing the window already needs in `cleanup`. Its `ok` leaves
+  in the update of the command and the channel is stopped a frame later, by the
+  app's `bgame_rc_stop`, so the end of the connection, and the socket's file gone
+  for a path, say that the app has stopped. A line queued behind it on the same
+  connection still runs in that update, and whatever is pending then, there or on
+  another connection, is cancelled by the stop and never answered. It was written
+  as the game's command on 2026-11-30 and moved here the same day by the user's
+  word. Checked in the game that day, no test: from the menu and from a run, with a
+  `wait` and a screenshot in flight on a second connection and an idle third, twice
+  on one connection, the exit code 0 each time 0.15 to 0.2 s after the line was
+  sent and no error in the log, and the run quit at turn 4 offered by the menu on
+  the next start, the game's save being written turn by turn. The headless driver
+  of the protocol checks has no CF app, so the command that ends it has a name of
+  its own and bgame's `quit` is never sent there.
 - The transport is behind `src/rc/internal.h`: listen, accept, read, write and close
   on an opaque handle, with the read telling a half close from a hang up. Linux
   (`src/rc/linux.c`) is a Unix socket: abstract and named `<company>/<name>/<index>`,
