@@ -155,10 +155,34 @@
   `reload` begins in `bgame_rc_before_reload`, pushed to the sockets
   right there since no update runs until the new code is in, and ends last
   in `bgame_rc_after_reload`, so the app's order of the hooks decides what a client
-  sees between the two. It is not retained: a wait on a reload count is still to be
-  written and is the wait without a race. `scene` is the name of the current scene
+  sees between the two. Both lines carry the number of that reload, which is the
+  count once it has ended, so the two of one reload match. It is not retained:
+  `wait_reload` is the wait without a race. `scene` is the name of the current scene
   after every switch, push or pop has run its hooks, sent by the scene manager, and
   retained.
+- The channel counts the hot reloads it went through, from zero at its start, in its
+  state, so a stop and a start begin again. `wait_reload <count>`, added on
+  2026-11-30, is the wait for a reload after an edit of the code. It waits on the
+  count, a level, where the event is an edge: it is right whenever it is sent, while a
+  client that subscribes after the build has ended waits for a line that has gone by.
+  Its `ok` carries the count, so `wait_reload 0` asks for it and a script reads the
+  count, writes the source and waits for one more. It is polled, so it lives through
+  the reload it waits for with nothing to do, and on a connection subscribed to
+  `reload` both event lines come ahead of its `ok`. The count says that a reload
+  ended, not what was in it: a watcher builds on a write and again for what was
+  written meanwhile, so a script that wrote several files can be answered by a reload
+  that has only the first (five writes to `src/rc.c` a few seconds apart were five
+  reloads that day). A build that fails is no reload, and the wait then ends by the
+  connection's `timeout` or not at all. The count took the four bytes of padding
+  behind the identity in the state, which the allocation had zeroed, so the size
+  check passed and a game running with `--rc` kept its channel through the reload
+  that added it, counting from there. Checked in the driver with a command that runs
+  the three hooks (the usage, the count at the start, a waiter below, at and past its
+  count, two waiters on different counts, three reloads in three frames, lines queued
+  behind the wait, the timeout, a closed waiter's slot, a stop and a start) and in
+  the game across real reloads: a wait sent before the write answered half a second
+  after it behind its two events, and one for the count after that stayed pending
+  through the first reload and answered on the second.
 - The transport is behind `src/rc/internal.h`: listen, accept, read, write and close
   on an opaque handle, with the read telling a half close from a hang up. Linux
   (`src/rc/linux.c`) is a Unix socket: abstract and named `<company>/<name>/<index>`,
@@ -297,6 +321,5 @@
   line, depths agreeing with the counts, the hovered mark following the pointer and
   the focused one the keys, and a click aimed at the box of the element named New Game
   starting a run.
-- Not there yet: the Windows transport, the console, waits on a scene by name and on
-  a reload count, and an event that knows its scene, so that its retained line does not
-  outlive the scene.
+- Not there yet: the Windows transport, a wait on a scene by name, and an event that
+  knows its scene, so that its retained line does not outlive the scene.

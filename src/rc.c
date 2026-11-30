@@ -71,6 +71,7 @@ typedef struct {
 	bgame_rc_handle_t listener;
 	int instance;
 	char identity[RC_ENDPOINT_MAX];
+	int reloads;
 	rc_connection_t connections[RC_MAX_CONNECTIONS];
 	barray(rc_event_row_t) events;
 	barray(char) event_line;
@@ -106,7 +107,7 @@ BGAME_RC_EVENT(log,
 );
 
 BGAME_RC_EVENT(reload,
-	.help = "A hot reload of the code: begin, then end",
+	.help = "A hot reload of the code: begin <count>, then end <count>, the count wait_reload waits for",
 );
 
 static void
@@ -845,7 +846,7 @@ bgame_rc_before_reload(void) {
 	if (rc == NULL) { return; }
 
 	rc_flush_log_queue();
-	bgame_rc_emit(reload, "begin");
+	bgame_rc_emit(reload, "begin ", rc->reloads + 1);
 
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc_connection_t* connection = &rc->connections[i];
@@ -870,7 +871,8 @@ bgame_rc_after_reload(void) {
 		}
 	}
 
-	bgame_rc_emit(reload, "end");
+	++rc->reloads;
+	bgame_rc_emit(reload, "end ", rc->reloads);
 }
 
 static void
@@ -949,6 +951,22 @@ rc_wait(bgame_rc_call_t* call) {
 BGAME_RC_COMMAND(wait,
 	.help = "wait <frames>: answer after that many frames",
 	.run = rc_wait,
+);
+
+static bgame_rc_status_t
+rc_wait_reload(bgame_rc_call_t* call) {
+	const char* text = bgame_rc_args(call);
+	char* end;
+	long count = strtol(text, &end, 10);
+	if (end == text || *end != '\0' || count < 0) { return bgame_rc_err(call, "usage: wait_reload <count>"); }
+
+	return rc->reloads < count ? BGAME_RC_PENDING : bgame_rc_ok(call, rc->reloads);
+}
+
+BGAME_RC_COMMAND(wait_reload,
+	.help = "wait_reload <count>: answer with the count of hot reloads once it is at least <count>, "
+		"so 0 asks for it now",
+	.run = rc_wait_reload,
 );
 
 static bgame_rc_status_t
