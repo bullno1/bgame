@@ -40,3 +40,21 @@ under `assets/i18n` (`TRANSLATIONS_DIR`): each unit under `EXTRACT_DIRS` (defaul
 preprocessed with `BFMT_EXTRACT` and fed to `xgettext`, so it needs a build first and sees only
 what the compile database lists. Locations are per file, relative to the project root, and the
 creation date is stripped, so the `.pot` only changes when the text does and is versioned.
+
+A span in a color of its own is `<tint=#f4a13a>...</tint>`, bgame's tag since 2026-12-02,
+not CF's `<color>`: CF's effect replaces the pushed color in every pass, so under a style
+with a shadow or an outline the span's shadow and outline come out in the span's color
+(seen that day in a game: a hard shadow doubled the name, a blurred one smeared it).
+`tint` does what `color` does in the fill and nothing in the passes under it. CF hands an
+effect no userdata and nothing pushed that tells the pass, so the pass is a file static
+of `rich_text.c`, set around each `cf_draw_text`, which calls the effects before it
+returns; outside the rich text it is the fill, so the tag works in a bare `cf_draw_text`
+too. It is registered when the first rich text of a module is declared, through
+`BGAME_FN_WRAPPER` since CF keeps the pointer in the host. It replaces the alpha too, as
+`color` does. `<color>`, `<gradient>` and an effect of a game's that sets a color are as
+they were: a game's would need the pass made public, which nothing asked for. The user
+chose this over a pushed flag in the CF fork that drops every effect's color, which would
+have covered those and been one more difference from upstream; and turning the effects
+off for a pass (`cf_push_text_effect_active`) is no way, since CF then draws the tags as
+text. Checked that day in the game's log panel, at 800 by 600: the name and the amount in
+their colors over a shadow in the shadow's, the same after a reload.

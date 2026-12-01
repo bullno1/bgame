@@ -1,5 +1,6 @@
 #include <bgame/ui/rich_text.h>
 #include <bgame/allocator/frame.h>
+#include <bgame/reloadable.h>
 #include <cute_draw.h>
 #include <float.h>
 
@@ -26,6 +27,25 @@ typedef struct {
 	CF_V2 natural;
 	bool has_natural;
 } bgame_ui_rich_text_draw_t;
+
+static bool bgame_ui_text_recolor = true;
+
+static bool
+bgame_ui_text_fx_tint(CF_TextEffect* fx) {
+	if (bgame_ui_text_recolor) {
+		fx->color = cf_text_effect_get_color(fx, "tint", fx->color);
+	}
+	return true;
+}
+
+static void
+bgame_ui_register_text_effects(void) {
+	static bool registered = false;
+	if (registered) { return; }
+
+	registered = true;
+	cf_text_effect_register("tint", BGAME_FN_WRAPPER(bgame_ui_text_fx_tint));
+}
 
 static const bgame_ui_text_style_t*
 bgame_ui_resolve_text_style(const bgame_ui_text_style_t* style) {
@@ -59,8 +79,10 @@ bgame_ui_draw_text_pass(
 	CF_V2 pos,
 	CF_Color color,
 	float stroke,
-	int blur
+	int blur,
+	bool recolor
 ) {
+	bgame_ui_text_recolor = recolor;
 	cf_push_text_stroke(stroke);
 	cf_push_font_blur(blur);
 	cf_draw_push_color(color);
@@ -68,6 +90,7 @@ bgame_ui_draw_text_pass(
 	cf_draw_pop_color();
 	cf_pop_font_blur();
 	cf_pop_text_stroke();
+	bgame_ui_text_recolor = true;
 }
 
 static bgame_ui_size_t
@@ -113,14 +136,14 @@ bgame_ui_render_rich_text(const bgame_ui_box_t* box, void* userdata) {
 		CF_V2 shadow_pos = { pos.x + shadow->offset.x, pos.y - shadow->offset.y };
 		// CF cannot blur a stroke, so a soft shadow is the fill alone
 		if (outlined && shadow->blur == 0) {
-			bgame_ui_draw_text_pass(draw, shadow_pos, shadow->color, outline->thickness, 0);
+			bgame_ui_draw_text_pass(draw, shadow_pos, shadow->color, outline->thickness, 0, false);
 		}
-		bgame_ui_draw_text_pass(draw, shadow_pos, shadow->color, 0.f, shadow->blur);
+		bgame_ui_draw_text_pass(draw, shadow_pos, shadow->color, 0.f, shadow->blur, false);
 	}
 	if (outlined) {
-		bgame_ui_draw_text_pass(draw, pos, outline->color, outline->thickness, 0);
+		bgame_ui_draw_text_pass(draw, pos, outline->color, outline->thickness, 0, false);
 	}
-	bgame_ui_draw_text_pass(draw, pos, draw->style.color, 0.f, 0);
+	bgame_ui_draw_text_pass(draw, pos, draw->style.color, 0.f, 0, true);
 
 	cf_pop_text_id();
 	bgame_ui_pop_text_config(draw);
@@ -134,6 +157,8 @@ describe_rich_text(bfmt_stream_t* out, void* userdata) {
 
 bgame_ui_content_t
 bgame_ui_rich_text(bgame_ui_rich_text_t rich_text) {
+	bgame_ui_register_text_effects();
+
 	bgame_str_t text = rich_text.text;
 	if (text.chars == NULL) { text = (bgame_str_t)BGAME_LIT_STR(""); }
 
