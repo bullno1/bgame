@@ -207,10 +207,10 @@ bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play) {
 		return none;
 	}
 
-	bool spatial = def->max_distance > def->min_distance;
-	bgame_sound_mix_t mix = bgame_sound_mix(
-		def->min_distance, def->max_distance, s->listener, play.pos
-	);
+	float min_distance = play.unplaced ? 0.f : def->min_distance;
+	float max_distance = play.unplaced ? 0.f : def->max_distance;
+	bool spatial = max_distance > min_distance;
+	bgame_sound_mix_t mix = bgame_sound_mix(min_distance, max_distance, s->listener, play.pos);
 	if (spatial && mix.volume <= 0.f) { return none; }
 
 	float gain = bgame_sound_db_to_gain(def->gain_db + play.gain_db + jitter(def->gain_jitter_db));
@@ -235,8 +235,8 @@ bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play) {
 			.gain = gain,
 			.spatial = spatial,
 			.pos = play.pos,
-			.min_distance = def->min_distance,
-			.max_distance = def->max_distance,
+			.min_distance = min_distance,
+			.max_distance = max_distance,
 		};
 	}
 	return sound;

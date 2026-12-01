@@ -4,7 +4,7 @@
   how they play, posted by presentation code with `bgame_sound_play(&snd_x, { .pos = p })`. `dungeon_event_t` is not a sound event: the log arrives after the tick and the
   director animates it over time, so the director posts at the animation's moment, which
   is also where the position comes from (a footstep goes at the cell a move starts toward,
-  with the move animation). No sound is defined or posted yet.
+  with the move animation).
 - Definitions follow the asset pattern, the name being the variable: `BGAME_SOUND(snd_x, .bus =
   &bus_sfx, .clips = BGAME_AUDIO_LIST(&aud_a, &aud_b), ...)` and `BGAME_SOUND_BUS(bus_x)` in
   the game's dual-use `src/sounds.h` (definitions in `sounds.c` behind `BGAME_DEFINE_SOUNDS`).
@@ -16,7 +16,12 @@
   volume, center pan). A placed one falls off squared-linear between `min_distance` and
   `max_distance` and pans by the dot with the listener's right vector, `BGAME_SOUND_PAN_WIDTH`
   wide; past the max it is not played at all. The clip is picked uniformly among all but the
-  last one played. The game declares `bus_sfx` and `bus_ui` in `sounds.h` and no sound yet.
+  last one played.
+  A play can say that it is not placed whatever its definition's range is (`unplaced` in
+  the play's arguments, since 2026-12-01): for what the listener itself makes. A placed
+  voice is mixed again on every update, and one at the listener's position has no
+  direction, so the first small move of the listener, a camera shake, pans it hard to a
+  side and back.
 - Sounds and buses are registrations like kinds, walked with `BGAME_FOREACH_DEFINED_SOUND`
   and `BGAME_FOREACH_DEFINED_SOUND_BUS` (the F12 panel, a settings screen). bgame keeps the
   bus volumes, the per-sound cooldown state and the live voices in one persisted state
@@ -40,3 +45,11 @@
   include it (`tests/sound.c`). The CF calls and the tables are in `src/sound.c`. The F12 window's
   "Sound" section has the voice count, a slider per bus and a Play button per sound, at the
   listener.
+- A session has no audio device to hear, but SDL can write what the mixer gives it to a
+  file: the game started with `SDL_AUDIO_DRIVER=disk` and
+  `SDL_AUDIO_DISK_OUTPUT_FILE=<path>`, which SDL reports as an error at the start
+  together with the format (16 bit, stereo, 44100 Hz on 2026-12-01). The file grows in
+  real time, silence included, so its length is a clock: a script that notes the length
+  when a remote control event arrives (`rc.md`) finds that event's sound at that offset,
+  within 0.05 s that day, and the two channels show a pan. A game's
+  sounds were checked that way that day, by the peak of every 20 ms.

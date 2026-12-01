@@ -54,6 +54,7 @@ typedef struct {
 	float gain_db;
 	/*! In semitones, added to the jitter */
 	float pitch;
+	bool unplaced;
 } bgame_sound_play_args_t;
 
 typedef struct {
