@@ -33,6 +33,12 @@ bgame_rc_gamepad_selection(struct bgame_rc_call_s* call);
 void
 bgame_rc_gamepad_stop(void);
 
+void
+bgame_rc_video_update(void);
+
+void
+bgame_rc_video_stop(void);
+
 #if BGAME_RC_SUPPORTED
 
 bgame_rc_listen_result_t

@@ -802,6 +802,7 @@ bgame_rc_stop(void) {
 		bgame_free(connection->coro, bgame_default_allocator);
 	}
 	bgame_rc_gamepad_stop();
+	bgame_rc_video_stop();
 
 	for (size_t i = 0; i < barray_len(rc->events); ++i) {
 		barray_free(rc->events[i].retained, bgame_default_allocator);
@@ -828,6 +829,8 @@ bgame_rc_update(void) {
 		if (!bgame_rc_platform_accept(rc->listener, &handle)) { break; }
 		rc_open_connection(connection, handle);
 	}
+
+	bgame_rc_video_update();
 
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc_connection_t* connection = &rc->connections[i];

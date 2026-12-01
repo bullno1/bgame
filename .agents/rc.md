@@ -505,6 +505,72 @@
   capture by the compositor with the F12 overlay open showed the overlay and the
   command's picture of the same moment did not, two connections at once each got their
   file, and a cancelled one left no file and a game that went on.
+- A video is another unit of the kind, `src/rc/video.c`, since 2026-12-02: `video_start`
+  and `video_end` around what is to be seen, every frame piped raw to an `ffmpeg` child
+  process through SDL's process API. It came out of a check of an animation that took a
+  loop of screenshots on a second connection, a picture every 70 ms with each one
+  waiting on the GPU, and a script to find the frames that had moved. A pair and not one
+  command with a length, by the user's word: the length is not known when a recording
+  starts, and a pair ends it after a wait. So a recording outlives a command and is the
+  channel's, like a held key or a pad: one at a time, and any connection ends it.
+  It was on CF's own H.264 encoder (`cute_video.h`) for a few hours and moved to ffmpeg
+  the same day by the user's word. Measured in the game at 800 by 600, on Linux, where
+  CF has no hardware encoder: its software one took 0.19 s a frame, and CF's call for
+  the bytes blocks until every frame is encoded, so the end of a lossy recording stopped
+  the game for 12 s for each second recorded; lossless kept up at 45 MB a second, in
+  4:2:0 all the same; and its worker thread allocates through CF's allocator, which
+  bgame overrides with functions of the module, so a reload had to wait for the end.
+  ffmpeg encoded the same frames in 1 to 3 ms each (libx264 at two presets, NVENC).
+  The core calls the unit every frame before it runs the connections, so what is
+  recorded is every frame finished from the one of `video_start` to the one before
+  `video_end`: the canvas there holds the last finished frame, as for the screenshot,
+  and dear imgui is not in it for the same reason. Each frame is a readback of its own,
+  up to eight in flight and taken in order as they complete, so nothing waits on the
+  GPU. A frame of the game is a frame of the video: nothing is paced by time, which is
+  what the channel counts in everywhere else (`wait`, `timeout`), and the rate is only
+  what the file plays at, so a display faster than it makes a slow video. Nothing is
+  dropped either, and there is no queue: a write to the child's pipe does not block
+  (with the reader asleep a write of 8 MB came back after 64 KB), so a frame is written
+  in a loop that sleeps 50 microseconds while the pipe is full, and the game waits for
+  an encoder slower than it. Two seconds without a byte taken kill ffmpeg and cut the
+  recording. 8 MB went to a reading `cat` in 2.9 ms, and 120 frames of the game took
+  2.02 s with a recording and without.
+  The arguments are fixed and the path's extension chooses the format, as ffmpeg does.
+  The input is `rgb0`: the canvas's alpha is whatever blending left there (the
+  screenshot writes it as opaque for that). The output asks for `yuv420p`, which H.264
+  needs to play everywhere and which ffmpeg replaces by itself for an encoder that
+  cannot take it (PNG got `rgb24`, GIF `bgra`). So one set served `.mp4`, `.mkv`,
+  `.mov`, `.webm`, `.gif` and a pattern of numbered PNGs (`frames/%04d.png`). The PNGs
+  are the frames themselves, one of them identical pixel for pixel to a screenshot
+  taken in its frame; H.264 is lossy and 4:2:0. An odd width or height fails in libx264
+  and comes back as ffmpeg's message. The path is `video_start`'s, since ffmpeg writes
+  as it goes, and the rate comes after it, being optional, by the user's word: a number
+  after the last space is the rate, so a path that ends that way cannot be given without
+  one. ffmpeg's stderr is piped too and read every frame, since a pipe nobody reads fills and blocks the child; its first line
+  is kept for the answer, ffmpeg saying the cause first and the generalities after.
+  The end is the unit's, not the command's. `video_end` asks for it and is polled until
+  it is over; the unit's update takes the readbacks still in flight, closes the pipe and
+  asks whether the child has exited. So the game goes on while ffmpeg finishes the file
+  (0.05 to 0.1 s for H.264, 0.7 s for VP9), and a connection that closes meanwhile
+  changes nothing: the file is finished and the next `video_end`, anyone's, gets the
+  answer, while a `video_start` over an answer nobody took discards it. A polled command
+  has no cleanup section, which is why the work is not in it. A stop of the channel
+  closes the pipe and waits for ffmpeg, two seconds at most before killing it, so
+  quitting in the middle leaves a finished file of what was recorded. A reload needs
+  nothing: the process and its streams are SDL's, in the host, the frame's buffer is on
+  the heap, the state is persisted, and no thread runs the module's code. A canvas of
+  another size stops the recording there and the answer says so.
+  Checked in the game that day: the errors (an end without a start, a second start, bad
+  arguments, a directory that is not there answered with ffmpeg's own line, ffmpeg not
+  on the PATH answered at the start); the counts answered equal to the ones `ffprobe`
+  counts in the files of all five formats; a member's bump in the dungeon, 107 frames
+  in 1.92 s as an `.mp4` of 129 KB, and 47 PNGs of the next one; a recording across a
+  reload, 42 frames and a file that plays; the end asked and the connection closed 0.1 s
+  later, then `video_start` refused while ffmpeg finished and the answer given to
+  another connection 2 s on; a quit during a recording, a file of 61 frames that plays
+  and no ffmpeg left behind; CF's memory at the exit what it is with no recording, after
+  a finished one and after a quit in the middle. Not tried: a resize, an ffmpeg that
+  stops reading, a canvas that is not four bytes a pixel, any platform but Linux.
 - The UI is dumped by a fourth unit, `src/rc/ui.c`, on the public inspect and focus
   calls alone, the ones the inspector draws from: nothing of it needs the app, since
   bgame's UI has one tree and reads it back without a frame. What a command sees
