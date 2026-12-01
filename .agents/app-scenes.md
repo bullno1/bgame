@@ -3,25 +3,21 @@
 ## App setup
 
 - The game's `src/main.c`: app entry (`BGAME_APP`, which also names the app: `company`, `name`
-  and `title`, read back with `bgame_app_info()`). The one-time setup is bgame's helpers
-  (`<bgame/app.h>`, `src/app.c`), called by the app in its own order, like the scene hooks:
-  `bgame_app_make(width, height, options, argv0)` is `cf_make_app` under the app's title (its
-  name without one) with the default mount always off, aborting on failure and keeping a
-  reloadable build's window on top; `bgame_app_mount_assets` mounts `assets.bin` beside the
-  executable at `/assets` when it exists (a zip of the assets directory's contents, a custom
-  command of `bgame_pack_assets` in `bgame.cmake` for a static build), else `./assets`;
-  `bgame_app_mount_user_dir` makes the user directory (`cf_fs_get_user_directory` of the
-  company and name) the write directory, mounts it at `/` and answers its path, NULL without
-  one; `bgame_app_init_imgui` starts dear imgui with `imgui.ini` in that directory, mounted or
-  not; `bgame_app_destroy` is `cf_destroy_app` plus the free of that path. Size and flags are
-  arguments because they will come from the player's settings. `cf_make_app` asserts when
-  PhysFS is already up, so a settings file read before the window needs `cf_fs_init`, the user
-  directory mount, the read, then `cf_fs_destroy` ahead of `bgame_app_make`. `bgame_app_t` is
-  embedded in the loader's interface, so a change to it needs a restart, not a reload. `main.c`
-  then pushes the `main_menu` scene and calls `load_assets()`. Scene `init` runs on the first
-  `bgame_scene_update()`, so assets are loaded before any scene initializes. PhysFS resolves a
-  write against the write directory by the virtual path as is, mount points do not apply, so a
-  file read and written under the same path needs that directory mounted at the root: `/x` is
+  and `title`, read back with `bgame_app_info`). The one-time setup is bgame's helpers, called
+  by the app in its own order, like the scene hooks: `bgame_app_make`,
+  `bgame_app_mount_assets`, `bgame_app_mount_user_dir`, `bgame_app_init_imgui` and
+  `bgame_app_destroy`, each in place of the CF calls in its body. `bgame_app_mount_assets`
+  takes `assets.bin` beside the executable when it exists, the zip `bgame_pack_assets` of
+  `bgame.cmake` makes of the assets directory for a static build, else `./assets`. The window's
+  size and flags are arguments of `bgame_app_make` because they will come from the player's
+  settings. `cf_make_app` asserts when PhysFS is already up, so a settings file read before the
+  window needs `cf_fs_init`, the user directory mount, the read, then `cf_fs_destroy` ahead of
+  `bgame_app_make`. `bgame_app_t` is embedded in the loader's interface, so a change to it
+  needs a restart, not a reload. `main.c` then pushes the `main_menu` scene and calls
+  `load_assets()`. Scene `init` runs on the first `bgame_scene_update()`, so assets are loaded
+  before any scene initializes. PhysFS resolves a write against the write directory by the
+  virtual path as is, mount points do not apply, so a file read and written under the same path
+  needs that directory mounted at the root, as `bgame_app_mount_user_dir` does: `/x` is
   `<user_dir>/x` both ways, and the game's files sit at the top of it.
 
 ## bgame scenes and hot reload
@@ -30,8 +26,7 @@
   gives `SCENE { ... }`, `SCENE_VAR(type, name)`, a file-scope `scene_allocator`, and
   `SCENE_RC_COMMAND(name, ...)`, a remote control command of the scene (`rc.md`).
 - `SCENE_VAR` persists across hot reload and is zeroed when the scene exits. `BGAME_VAR` persists
-  and is never zeroed. A plain `static` resets on every reload; the scene uses that deliberately
-  for `should_rebuild_dungeon`.
+  and is never zeroed. A plain `static` resets on every reload.
 - On reload the scene's `init` runs again with state `BGAME_SCENE_REINITIALIZING`. Guard one-time
   allocations with `bgame_current_scene_state() == BGAME_SCENE_INITIALIZING`; do unconditional
   re-registration (such as `bent_init`) outside that guard. The reload hooks and the reinit
@@ -42,11 +37,11 @@
   scene's standing, running or suspended, so `suspend` and `resume` stay paired and a
   reinit rebuilds only what `cleanup` owns, never what `resume` will make. `main.c` calls
   `bgame_scene_check_reload` from the app's `check_reload`; without it no scene's veto runs.
-  The app's `init` is re-run the same way and `bgame_app_state()` (`<bgame/app.h>`) tells
-  it apart: `BGAME_APP_INITIALIZING` once, `BGAME_APP_REINITIALIZING` after every reload,
-  `RUNNING` and `CLEANING_UP` around `update` and `cleanup`. bgame sets it in the module
-  around every call, so the loader reaches `init` and `cleanup` through the interface's
-  wrappers, never the app struct; `main.c` guards the one-time CF setup with it.
+  The app's `init` is re-run the same way and `bgame_app_state()` tells it apart:
+  `BGAME_APP_INITIALIZING` once, `BGAME_APP_REINITIALIZING` after every reload. bgame sets
+  it in the module around every call, so the loader reaches `init` and `cleanup` through
+  the interface's wrappers, never the app struct; `main.c` guards the one-time CF setup
+  with it.
 - A coroutine's header includes `<bgame/bco.h>`, never `<bco.h>`: bgame's sets bco's
   wrapper, which is applied where a coroutine is spawned, to `BSFN` before the first
   include. A unit that gets the plain header first and bgame's later, through
@@ -68,8 +63,8 @@
   `SCENE_ARG()` reads it for the scene's whole life (zero when none was given). Plain data by
   value only, like an op. The `_by_name` variants are for a name from outside the code (the F12
   switcher, the remote control commands of `rc.md`), and the caller checks it: an unknown
-  name is logged and ends in the empty scene. The entry holds up to `BGAME_SCENE_ARG_MAX` bytes; a larger argument fails to
-  compile.
+  name is logged and ends in the empty scene. The entry holds up to `BGAME_SCENE_ARG_MAX`
+  bytes; a larger argument fails to compile.
 - A scene runs at most once in the stack, since its `SCENE_VAR`s and statics are one copy
   per scene, not per entry. A switch to a scene that sits lower in the stack unwinds to
   it: every entry above it and the scene itself are cleaned up (no `resume` in between, so

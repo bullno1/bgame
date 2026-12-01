@@ -110,5 +110,13 @@ project's. They show a rule at work and how it was checked; none of it is part o
 
 - A note goes into the file of its topic. A rule of bgame's API or build goes here; how one
   game uses it goes into that game's notes.
+- A note keeps what the code cannot say: a rule to follow, the reason for it, what was tried
+  and rejected, a caution, what is not covered. It has no date (`git blame` has it), no
+  place of a symbol and no list of commands (clangd and remote control's `help` answer
+  those), nothing the code states outright (a constant, a size, a timeout, the steps of a
+  mechanism), and no account of each thing a check ran: one sentence on the kind of check
+  and the list of what was not tried are enough. A measurement stays when it is the reason
+  for a decision. Where a reader will need such a detail, the note names the function that
+  holds it instead of repeating it, or the file for GLSL, which clangd does not index.
 - This file gets a line when a file is added or what it covers changes, never a fact. A line
   says when to read the file, since that is all an agent sees of it.

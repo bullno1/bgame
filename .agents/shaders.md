@@ -6,14 +6,14 @@
   end) through `compile_*_shader(... INCLUDE_DIRS <dir>)` in the game's `src/CMakeLists.txt`.
   It writes a depfile covering every include, transitively, so includes are never listed by
   hand. `include/glsl` is always on the search path and `BGAME_SHADER_STAGE` is always defined,
-  as a plain number (vertex 0, fragment 1, compute 2, draw 3) so it is right even without the
-  header: `#include "bgame.glsl"` for the names and `Varying(X)`, which is `layout (location =
-  X) out` in a vertex shader and `in` in a fragment shader. The game's `src/glsl/varyings.glsl`
-  declares the interface of `default.vert.glsl` once with it; the vertex shader and every
-  fragment shader paired with it include that file, so a new varying is added there and nowhere
-  else. `src/glsl/uniforms.glsl` is likewise the one uniform block declaration for both stages.
+  as a plain number so it is right even without the header (`include/glsl/bgame.glsl` has the
+  number of each stage): `#include "bgame.glsl"` for the names and `Varying(X)`, an `out` in a
+  vertex shader and an `in` in a fragment shader. The game's `src/glsl/varyings.glsl` declares
+  the interface of `default.vert.glsl` once with it; the vertex shader and every fragment
+  shader paired with it include that file, so a new varying is added there and nowhere else.
+  `src/glsl/uniforms.glsl` is likewise the one uniform block declaration for both stages.
   `bgame.glsl` also gives `CF_SAMPLER_SET` and `CF_UNIFORM_SET`, the descriptor sets SDL_GPU
-  fixes per stage (vertex 0 and 1, compute 0 and 2, fragment and draw 2 and 3), so a shared
+  fixes per stage (the file has each stage's numbers and what else shares a set), so a shared
   declaration never spells a set number. CF fills each stage's block by member name at that
   stage's own offsets, zero-filling the rest, so the layouts may differ: `u_view_projection`
   sits behind a vertex-stage `#if` because CF sets it for the vertex stage only and refuses to
@@ -38,17 +38,15 @@ project's `.build/glsl`.
   and shared by all build configurations; `BGAME_GLSL_DIR` moves it. The default is spelled
   with `CMAKE_SOURCE_DIR`: bgame's prelude points `CMAKE_BINARY_DIR` at the source tree.
 - `.build/glsl/config.json` is the `compile_commands.json` of shaders: written on every
-  configure from `cmake/glsl.json.in` (`bgame_write_glsl_config`, deferred to the end of the
-  top-level directory). Its include list is the build's own, in the build's order: every
-  `INCLUDE_DIRS` given to a `compile_*_shader` call, then `include/glsl`, then the builtins. So
-  a new shader include directory goes in the project's CMake files (the game's
-  `src/CMakeLists.txt`) and nowhere else; anything that is not project specific (stage defines,
-  target, preamble) is edited in the template. The server has no usable layering of its own: a
-  second `--config-file` replaces the first, and `configOverride` appends includes and
-  `stageDefine` but resolves paths against the cwd and ignores `preamble` and `version`.
+  configure from `cmake/glsl.json.in`. Its include list is the build's own, in the build's
+  order (`bgame_write_glsl_config` in `bgame.cmake` has it). So a new shader include directory
+  goes in the project's CMake files (the game's `src/CMakeLists.txt`) and nowhere else;
+  anything that is not project specific (stage defines, target, preamble) is edited in the
+  template. The server has no usable layering of its own: a second `--config-file` replaces
+  the first, and `configOverride` appends includes and `stageDefine` but resolves paths
+  against the cwd and ignores `preamble` and `version`.
 - `.build/glsl/builtins` holds CF's builtin includes (`smooth_uv.shd`, ...), which otherwise
-  only exist inside `bgame-shaderc`. Every build dumps them there with
-  `bgame-shaderc --dump-builtins`; the files are shared, the stamp is per configuration.
+  only exist inside `bgame-shaderc`. Every build dumps them there.
 - `include/glsl/preamble.glsl` is for tools only; shaders never include it and the build does
   not use it. The server pastes it in front of every file, which is how shaders without
   `#version` or `#extension` lines get `GL_GOOGLE_include_directive`. For `glslangValidator`
@@ -70,9 +68,9 @@ project's `.build/glsl`.
   never declared `textDocument.definition.linkSupport`, so vim cannot jump. Install with `cargo
   install --path shader-sense/shader-language-server --locked`; the version string stays 1.6.2,
   so tell a build apart by behaviour: `pick.frag.glsl` reports no errors with the first two
-  fixes (two without), and a goto reply has `uri` with the third. The build installed on
-  2026-09-21 has all three. `preamble.glsl` has no final newline because of the first bug; with
-  the fix either form works.
+  fixes (two without), and a goto reply has `uri` with the third. The installed build has all
+  three. `preamble.glsl` has no final newline because of the first bug; with the fix either
+  form works.
 - Quick check without the server, per file, from the project's root (`<bgame>` is where bgame
   is checked out, `src/glsl` the project's shader directory):
   `glslangValidator -V --glsl-version 450 -Isrc/glsl -I<bgame>/include/glsl -I.build/glsl/builtins -DBGAME_SHADER_STAGE=<n> -P'#extension GL_GOOGLE_include_directive : require' -o /dev/null <file>`.
