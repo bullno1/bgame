@@ -2,6 +2,7 @@
 #include <bgame/reloadable.h>
 #include <cute_app.h>
 #include <cute_input.h>
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
@@ -501,6 +502,85 @@ rc_release(bgame_rc_call_t* call) {
 BGAME_RC_COMMAND(release,
 	.help = "release [<key>[+<key>...]]: release held keys, every held key without an argument",
 	.run = rc_release,
+);
+
+typedef struct {
+	const char* text;
+	bool remove;
+	bool found;
+} rc_text_scan_t;
+
+static bool SDLCALL
+rc_scan_text(void* userdata, SDL_Event* event) {
+	rc_text_scan_t* scan = userdata;
+	if (event->type != SDL_EVENT_TEXT_INPUT || event->text.text != scan->text) { return true; }
+
+	scan->found = true;
+	return !scan->remove;
+}
+
+static bool
+rc_text_queued(const char* text, bool remove) {
+	rc_text_scan_t scan = { .text = text, .remove = remove };
+	SDL_FilterEvents(rc_scan_text, &scan);
+	return scan.found;
+}
+
+static bool
+rc_push_text(const char* text) {
+	SDL_Event event = {
+		.text = {
+			.type = SDL_EVENT_TEXT_INPUT,
+			.windowID = rc_window_id(),
+			.text = text,
+		},
+	};
+	return SDL_PushEvent(&event);
+}
+
+bco_static(void, rc_type_text, bgame_rc_call_t* call) {
+	bco_vars(
+		int deadline;
+	)
+	bco_yield_points(TAKEN)
+	bco_begin
+
+	if (!rc_push_text(bgame_rc_args(bco_arg(call)))) {
+		const char* error = SDL_GetError();
+		bgame_rc_err(
+			bco_arg(call),
+			"SDL did not queue the text: ",
+			error[0] != '\0' ? error : "an event filter dropped it"
+		);
+		bco_return();
+	}
+	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_at(TAKEN) bco_wait_until(
+		!rc_text_queued(bgame_rc_args(bco_arg(call)), false)
+		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+	);
+	if (rc_text_queued(bgame_rc_args(bco_arg(call)), false)) {
+		bgame_rc_err(bco_arg(call), "the app never took the text");
+	}
+
+	bco_end
+
+	rc_text_queued(bgame_rc_args(bco_arg(call)), true);
+}
+
+static bgame_rc_status_t
+rc_text_input(bgame_rc_call_t* call) {
+	if (bgame_rc_args(call)[0] == '\0') { return bgame_rc_err(call, "usage: text_input <text>"); }
+
+	bgame_rc_spawn(call, rc_type_text);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(text_input,
+	.help = "text_input <text>: type the rest of the line as text into whatever takes text, a field of "
+		"dear imgui or CF's input text, and answer once the app has taken it. A key that is not text "
+		"(return, backspace, a shortcut) is a key",
+	.run = rc_text_input,
 );
 
 void

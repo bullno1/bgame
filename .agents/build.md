@@ -28,9 +28,9 @@ unauthorized") and a headless weston started with `--debug` allows (it comes out
 vertically). Nothing can inject input from outside on either (no uinput, no Xwayland for
 `xdotool`), so a press, a click or a gamepad is sent over the remote control channel (`rc.md`:
 start the game with `--rc=<path>` and ask it for `help`), which pushes synthetic SDL events from
-inside the process. What it has no command for yet, typed text above all, is driven by a
-temporary hook behind an environment
-variable, removed afterwards, or handed to the user with an explicit checklist. The loader's output is block buffered when it goes to a file, so run it under
+inside the process. What it has no command for is a reason to add the command (`rc.md`), by the
+user's word on 2026-12-01, and not to hook the game for one check: typed text was a temporary
+hook behind an environment variable until `text_input` was added that day. The loader's output is block buffered when it goes to a file, so run it under
 `stdbuf -oL` to read the log while it runs. Stop by process id and never by name: sessions share one sandbox, so `pkill -x weston`, `pkill
 -x` of the game or a compositor "already running" may be another session's (found on
 2026-11-29, with two at work), and `pkill -f` on a command line also kills the shell that
@@ -50,7 +50,18 @@ end of file; recovering" on every run, everything rebuilt every time; repair wit
 recompact`). The same race can leave an object recorded with no dependencies, which then never
 rebuilds when a header changes: `ninja -t deps | grep "#deps 0,"` finds them, touching their
 sources fixes them. When `.ninja_log` moves without you building, let the watcher build and
-wait for it to go quiet instead of running `./cmd/linux/build`. In the game F12 opens the debug
+wait for it to go quiet instead of running `./cmd/linux/build`. Whether one is running is
+asked with a write, not by watching the log for a while: the watcher listens for a file
+closed after writing under the watched directories, sees a session's writes (an edit by the
+session's file tool writes a temporary file beside the target and renames it, which is such
+a close), drains for 0.3 s and builds, so after an edit or a `touch` of a watched source
+the log moves within a second or there is no watcher. Measured on 2026-12-01: 0.40 s after
+a `touch`, and after each of six edits the module was rebuilt before the session's next
+command. The session's first edit that day was built only 20 s after it, for a reason not
+found (a watcher started in between builds once at its start), and sixteen seconds of
+watching the log had by then concluded that none was running.
+The watcher leaves nothing else to see, no lock and no pid file, and nothing serializes its
+ninja against a session's. In the game F12 opens the debug
 overlay with a scene switcher, a Reload button, and `cf_draw3d_stats` under "Render stats".
 
 ## CI and platform builds

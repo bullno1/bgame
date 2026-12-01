@@ -19,6 +19,12 @@
   `bgame_rc_check_reload` / `_before_reload` / `_after_reload` next to the scenes' three.
   Without a start every one of them does nothing. The stop goes before the scene stack
   is cleared, so a command still running is cancelled while its scene is alive.
+- The commands are not a closed set. When driving or checking a game needs something
+  the channel cannot do, the command is added, here when any app could use it and in
+  the game when it is the game's, by the user's word on 2026-12-01: not a hook in the
+  game behind an environment variable, not a preloaded library, not a checklist handed
+  to the user. A command stays and the next check has it. `text_input` came that way,
+  out of a check that had to type into a dear imgui field.
 - The protocol: one message is one line. A client sends a command's name and, after it,
   whatever the command reads as its arguments. Every line from the game says what it is:
   `| ` for a line of the running command's output, `ok` or `err` (a short value or the
@@ -368,7 +374,40 @@
   used a skill, a movement key moved the player, a chord of four took five frames (before
   the waits, which make it longer), and
   a chord cancelled by its connection closing left its first key free to be pressed
-  again. Not tried: relative mouse mode (free look, the radial's grab), text.
+  again. Not tried: relative mouse mode (free look, the radial's grab).
+- Text is `text_input`, added on 2026-12-01: one pushed `SDL_EVENT_TEXT_INPUT` with the
+  rest of the line, which dear imgui and CF's input text both take from the pump. A
+  pushed event does not need SDL's text input started, so it types whether or not a
+  field asked for it, and into nothing when nothing has the keyboard. Enter, backspace
+  and shortcuts are keys, not text. The event carries a pointer and SDL copies none of
+  a pushed one, so the text is the call's own line and the command stays pending until
+  the event has left SDL's queue, asked with `SDL_FilterEvents` used as a scan: CF has
+  no state to read the text back from, since an app may clear its input text every
+  frame. Gone from the queue means taken: the pump hands the event to dear imgui and
+  CF, which copy the characters, before it returns. The same scan removes the event in
+  the cleanup section, so a call cut short leaves no event pointing at a line the next
+  call overwrites. Answering only then also orders it with what follows: the `key
+  return` behind it is pushed after the text was pumped. Checked in the game that day:
+  a line typed into the console's field of the F12 tools and entered ran its command.
+  Not tried: text into CF's input text, more than ASCII, a call cancelled before the
+  pump.
+- Dear imgui is driven by the same events and by nothing else yet. What works: a key
+  (F12 opened the game's debug tools, return submitted a field), a click at a position
+  (one outside every window took the keyboard from a field), text. What is missing is
+  the half that bgame's own UI has: no dump, so a script knows where a widget is only
+  from `imgui.ini` or a guess, no click on a widget by its name, no wait, and no
+  picture, the screenshot being the canvas. The check of 2026-12-01 worked around it
+  by behaviour: a field focuses itself when its window appears, and who has the
+  keyboard was read off whether a game key still did something. Two ways to the rest,
+  neither written. Windows only: the context's window list, the focused window, the
+  active id and the capture flags are in `dcimgui_internal.h`, which CF ships, enough
+  for a dump of windows and a query of who has the keyboard. Widgets: dear imgui calls
+  `ImGuiTestEngineHook_ItemAdd` and `_ItemInfo` for every item, with its id, box,
+  label and status, when built with `IMGUI_ENABLE_TEST_ENGINE` and the context's
+  `TestEngineHookItems` set; a unit that defines those hooks, in C++ since they are
+  C++ symbols, could dump the items of the last frame and aim a click at one by label,
+  as `ui_click` does, without the test engine library itself. The define has to reach CF's build of dear imgui, which is
+  CF's and off today.
 - Gamepads are a unit of their own, `src/rc/gamepad.c`, added on 2026-12-01. The channel
   has four of its own, each an SDL virtual joystick of the gamepad type: a device inside
   the process's SDL, which no other process sees, and which CF opens and gives a player
@@ -536,5 +575,6 @@
   dialog answered when the dialog was gone (0.3 s), a dialog opened and confirmed in one write (0.4 s, the run
   started), and the dump and a wait after a real reload. Not tried: a window whose UI
   zoom is not one, where the scaling does something.
-- Not there yet: the Windows transport, and an event that knows its scene, so that its
-  retained line does not outlive the scene.
+- Not there yet: the Windows transport, an event that knows its scene, so that its
+  retained line does not outlive the scene, and a dump of dear imgui with a click on a
+  widget.
