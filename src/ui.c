@@ -354,6 +354,34 @@ node_clips(const bgame_ui_node_t* node) {
 	return node->decl.clip.horizontal || node->decl.clip.vertical;
 }
 
+static bool
+transform_is_identity(const bgame_ui_transform_t* transform) {
+	return transform->offset.x == 0.f && transform->offset.y == 0.f
+		&& transform->shrink.x == 0.f && transform->shrink.y == 0.f
+		&& transform->rotation == 0.f
+		&& transform->fade == 0.f;
+}
+
+static bool
+transform_equal(const bgame_ui_transform_t* a, const bgame_ui_transform_t* b) {
+	return a->offset.x == b->offset.x && a->offset.y == b->offset.y
+		&& a->shrink.x == b->shrink.x && a->shrink.y == b->shrink.y
+		&& a->rotation == b->rotation
+		&& a->fade == b->fade
+		&& a->pivot.x == b->pivot.x && a->pivot.y == b->pivot.y;
+}
+
+static bgame_ui_transform_t
+transform_lerp(const bgame_ui_transform_t* a, const bgame_ui_transform_t* b, float t) {
+	return (bgame_ui_transform_t){
+		.offset = cf_lerp(a->offset, b->offset, t),
+		.shrink = cf_lerp(a->shrink, b->shrink, t),
+		.rotation = cf_lerp(a->rotation, b->rotation, t),
+		.fade = cf_lerp(a->fade, b->fade, t),
+		.pivot = cf_lerp(a->pivot, b->pivot, t),
+	};
+}
+
 // Copy a string into the frame arena so it survives hot reload
 static const char*
 frame_strcpy(const char* str) {
@@ -505,6 +533,10 @@ bgame_ui__configure(const bgame_ui_element_t* element) {
 		node->next_transition = tree->first_transition;
 		tree->first_transition = node;
 		++tree->num_transition;
+	} else if (!transform_is_identity(&element->transform.value)) {
+		node->next_transform = tree->first_transform;
+		tree->first_transform = node;
+		++tree->num_transform;
 	}
 	if (element->content.draw != NULL) { ++tree->num_content; }
 	if (node_clips(node)) { ++tree->num_clip; }
@@ -985,11 +1017,7 @@ display_node_at(bgame_ui_node_t* node, bgame_ui_rect_t displayed) {
 static void
 make_node_pose(bgame_ui_node_t* node, const bgame_ui_transform_t* transform, float weight) {
 	if (weight <= 0.f) { return; }
-	bool any = transform->offset.x != 0.f || transform->offset.y != 0.f
-		|| transform->shrink.x != 0.f || transform->shrink.y != 0.f
-		|| transform->rotation != 0.f
-		|| transform->fade != 0.f;
-	if (!any) { return; }
+	if (transform_is_identity(transform)) { return; }
 
 	bgame_ui_rect_t box = node->bounds;
 	CF_V2 center = cf_v2(box.x + box.width * 0.5f, box.y + box.height * 0.5f);
@@ -1002,13 +1030,18 @@ make_node_pose(bgame_ui_node_t* node, const bgame_ui_transform_t* transform, flo
 	// UI space is y down, so a counter-clockwise turn on screen is a negative angle here
 	float rotation = -transform->rotation * weight;
 
-	node->pose = (bgame_ui_pose_t){
+	bgame_ui_pose_t pose = {
 		.transform = cf_mul_m32(
 			cf_make_transform_TSR(cf_add(pivot, offset), scale, rotation),
 			cf_make_translation(cf_neg(pivot))
 		),
 		.opacity = 1.f - transform->fade * weight,
 	};
+	if (node->has_pose) {
+		pose.transform = cf_mul_m32(node->pose.transform, pose.transform);
+		pose.opacity *= node->pose.opacity;
+	}
+	node->pose = pose;
 	node->has_pose = true;
 }
 
@@ -1020,6 +1053,7 @@ run_transitions(bgame_ui_tree_t* tree) {
 	for (bgame_ui_node_t* node = tree->first_transition; node != NULL; node = node->next_transition) {
 		if (node->hidden) { continue; }
 		const bgame_ui_transition_t* tr = &node->decl.transition;
+		const bgame_ui_element_transform_t* transform = &node->decl.transform;
 		bgame_ui_rect_t target = node->bounds;
 		// A subtree leaves with its ancestor, so a child's exit pose plays along
 		bool exiting = tr->exiting;
@@ -1043,11 +1077,19 @@ run_transitions(bgame_ui_tree_t* tree) {
 				.displayed = target,
 				.phase = BGAME_UI_TRANSITION_ENTERING,
 				.glide_elapsed = tr->duration,
+				.transform_elapsed = tr->duration,
 			};
 		} else {
 			*rec = *previous;
 			rec->elapsed += dt;
 			rec->glide_elapsed += dt;
+			rec->transform_elapsed += dt;
+			if (transform->snap) {
+				rec->transform_elapsed = tr->duration;
+			} else if (!transform_equal(&transform->value, &previous->transform_target)) {
+				rec->transform_initial = previous->transform_displayed;
+				rec->transform_elapsed = 0.f;
+			}
 			// A reversal mid-phase picks up where the other phase was, so mirrored poses meet
 			float done = tr->duration > 0.f ? BMIN(previous->elapsed / tr->duration, 1.f) : 1.f;
 			if (exiting && !previous->exiting) {
@@ -1068,11 +1110,21 @@ run_transitions(bgame_ui_tree_t* tree) {
 			rec->target = target;
 		}
 		rec->exiting = exiting;
+		rec->transform_target = transform->value;
 
 		float progress = tr->duration > 0.f ? BMIN(rec->elapsed / tr->duration, 1.f) : 1.f;
 		float glide = tr->duration > 0.f ? BMIN(rec->glide_elapsed / tr->duration, 1.f) : 1.f;
+		float transform_glide = BMIN(rec->transform_elapsed / tr->duration, 1.f);
 		bgame_ui_curve_fn_t curve = tr->curve != NULL ? tr->curve : cf_smoothstep;
 		float t = curve(progress);
+		if (transform_glide >= 1.f) {
+			rec->transform_initial = rec->transform_target;
+			rec->transform_displayed = rec->transform_target;
+		} else {
+			rec->transform_displayed = transform_lerp(
+				&rec->transform_initial, &rec->transform_target, curve(transform_glide)
+			);
+		}
 		if (glide >= 1.f) {
 			rec->initial = rec->target;
 			rec->displayed = rec->target;
@@ -1105,6 +1157,17 @@ run_transitions(bgame_ui_tree_t* tree) {
 		}
 
 		bhamt_put(&tree->transitions, node->id, rec, arena);
+	}
+}
+
+static void
+run_transforms(bgame_ui_tree_t* tree) {
+	for (bgame_ui_node_t* node = tree->first_transition; node != NULL; node = node->next_transition) {
+		if (node->hidden) { continue; }
+		make_node_pose(node, &node->transition->transform_displayed, 1.f);
+	}
+	for (bgame_ui_node_t* node = tree->first_transform; node != NULL; node = node->next_transform) {
+		make_node_pose(node, &node->decl.transform.value, 1.f);
 	}
 }
 
@@ -1185,7 +1248,7 @@ emit_tree_commands(bgame_ui_tree_t* tree) {
 		compute_node_clips(tree->floating[i], screen);
 	}
 
-	int capacity = tree->num_content + 2 * tree->num_clip + 2 * tree->num_transition + tree->num_flagged_nodes + 1;
+	int capacity = tree->num_content + 2 * tree->num_clip + 2 * tree->num_transition + 2 * tree->num_transform + tree->num_flagged_nodes + 1;
 	tree->commands = bgame_alloc_for_frame(
 		sizeof(bgame_ui_command_t) * (size_t)capacity,
 		_Alignof(bgame_ui_command_t)
@@ -1451,6 +1514,7 @@ bgame_ui_end(void) {
 
 	layout_tree(tree);
 	run_transitions(tree);
+	run_transforms(tree);
 	emit_tree_commands(tree);
 	bgame_ui_focus_end();
 	log_problems(tree);

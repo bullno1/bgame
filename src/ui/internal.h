@@ -22,6 +22,10 @@ typedef struct {
 	bgame_ui_transition_phase_t phase;
 	bool exiting;
 	float glide_elapsed;
+	bgame_ui_transform_t transform_initial;
+	bgame_ui_transform_t transform_target;
+	bgame_ui_transform_t transform_displayed;
+	float transform_elapsed;
 } bgame_ui_transition_record_t;
 
 struct bgame_ui_node_s {
@@ -48,6 +52,7 @@ struct bgame_ui_node_s {
 	bgame_ui_node_t* prev_sibling;
 	bgame_ui_node_t* next_floating;
 	bgame_ui_node_t* next_transition;
+	bgame_ui_node_t* next_transform;
 	int depth;
 	int num_duplicates;
 	bgame_ui_problem_t* problems;
@@ -86,6 +91,7 @@ typedef struct {
 	bgame_ui_node_t* first_floating;
 	bgame_ui_node_t* last_floating;
 	bgame_ui_node_t* first_transition;
+	bgame_ui_node_t* first_transform;
 	/*! Floating roots in paint order */
 	bgame_ui_node_t** floating;
 	int num_floating;
@@ -93,6 +99,7 @@ typedef struct {
 	int num_content;
 	int num_clip;
 	int num_transition;
+	int num_transform;
 	bgame_ui_command_t* commands;
 	int num_commands;
 	const bgame_ui_id_t* over;

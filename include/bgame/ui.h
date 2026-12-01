@@ -173,6 +173,23 @@ typedef struct {
 	CF_V2 pivot;
 } bgame_ui_transform_t;
 
+/**
+ * Transform settings for a UI element.
+ *
+ * This only affects the element's rendering, not its actual bounds for hit and focus.
+ */
+typedef struct {
+	/*! The extent of the transform */
+	bgame_ui_transform_t value;
+	/**
+	 * Whether this snaps
+	 *
+	 * By default, if the element has a transition, the transform will also be
+	 * animated.
+	 */
+	bool snap;
+} bgame_ui_element_transform_t;
+
 typedef float (*bgame_ui_curve_fn_t)(float progress);
 
 /**
@@ -269,6 +286,7 @@ typedef struct {
 	bgame_ui_content_t content;
 	bgame_ui_focus_t focus;
 	bgame_ui_transition_t transition;
+	bgame_ui_element_transform_t transform;
 } bgame_ui_element_t;
 
 // Building {{{

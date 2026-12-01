@@ -64,6 +64,43 @@
   accept and click until the modal is gone is answered by the leaving modal.
   A box glide translates the subtree; a size glide changes only the
   element's own box.
+- `transform` on an element is a pose at rest: `value`, a `bgame_ui_transform_t`, and
+  `snap`. It began on 2026-12-01 as a field named `snap` that was always drawn as
+  declared, for a value the caller animates itself (a shake, a bump driven by a clock
+  outside the UI), and was reworked the same day by the user's word: everything else
+  in a declaration is a state the library carries the element toward, so the transform
+  is one too and glides under the element's own transition as its box does, on a clock
+  of its own so that neither restarts the other, and the caller that animates the
+  value itself says so with `snap`. `snap` is a statement about one frame and not a
+  mode, which is what makes a flip need no handling: the record keeps what was
+  displayed, a frame with `snap` displays the declared value and records it, and a
+  frame without glides from whatever was displayed last to a value that differs from
+  last frame's. So off to on jumps to the declared value, and on to off glides from
+  the last snapped one, or does nothing when the value did not change. An element
+  without a transition has no record and nothing interpolated, so its transform is
+  always drawn as declared and `snap` says nothing there. A new element starts on its
+  value. The glide reports no phase and leaves hover alone. Like an enter or exit pose
+  the transform only changes what is drawn: the box, hover, focus and whatever is
+  attached to the element stay where the layout put them. On an element that is also
+  entering or leaving the two are one pose, the transform applied first and the
+  phase's around it, opacities multiplied, so a shrinking exit shrinks the transform's
+  offset with it. The poses of transforms are made after every transition has run,
+  since a glide of an ancestor moves the box the pivot is taken from; an enter or exit
+  pose is still made in the loop, before an ancestor declared earlier has translated
+  the subtree, so one with a shrink or a rotation under a gliding ancestor takes its
+  pivot a glide's step off (not looked into further). An identity transform on an
+  element without a transition costs nothing: the element is not listed and emits no
+  pose. The element, the node, the tree and the record grew for it: restart once
+  after the reload that brings it in. Checked on 2026-12-01 in the game with a
+  transform put on the dungeon's portraits for the check: on the keyed element, which
+  has a transition (set to 1 s), an offset switching between 0 and 40 every 2 s with
+  `snap` switching every 4 s, the portrait's position read from screenshots 0.03 s
+  apart; on its child, which has none, a rotation and a shrink. Without `snap` the
+  portrait took 1 s over the 40 units, with it the whole way was in one screenshot,
+  the frame `snap` went off with a new value it glided from where it had been snapped
+  to, and the child was drawn turned and smaller throughout; with the first version,
+  the boxes in `ui_tree` were still on their slots and the fade of the enter played at
+  the snapped place. No test.
 - A custom property animates through `bgame_ui_tween` (`<bgame/ui/tween.h>`): one float per
   element and tag in the state table, given a target, duration and curve each frame, gliding
   from the current value when the target changes and landing on it exactly, timed by
