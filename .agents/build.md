@@ -44,21 +44,33 @@ to stand in for its unit, and that compile needs the build's `-DNDEBUG`, or bsfn
 the module was never bound. The transition glide was checked that way, with a floating element
 retargeted in each phase. They are also sandboxed and cannot see the user's processes: if
 `./cmd/linux/watch` is running, it builds on every write under the project's `src` or `deps`,
-including the headers a build generates into its `src/gen`. `cmd/linux/build` takes a lock
-on its build directory since 2026-12-01 (`flock` on `.lock` inside it, held from before the
-configure until the script ends), so a session runs it whenever it wants a build: behind the
-watcher's it says that it waits, then finds its work done or does it. The lock is the
-kernel's on the file, which the sandbox shares with the host: with it held from a session
-for six seconds, the watcher's build of a touched source started 5.6 s after the touch
-instead of 0.4 s. The descriptor is closed for cmake, so nothing a build starts can keep
-the lock past the script. What it guards against: two ninja processes in one build
+including the headers a build generates into its `src/gen`. Every build script of a Unix
+platform (linux, web, steamrt, appimage, msvc-wine) takes a lock on its build directory since
+2026-12-01: `lock_build_dir` of `cmd/common.sh`, a `flock` on `.lock` inside the directory,
+held from before the configure until the script ends. So a session runs a build whenever it
+wants one: behind the watcher's it says that it waits, then finds its work done or does it.
+The lock is the kernel's on the file, which the sandbox shares with the host: with it held
+from a session for six seconds, the watcher's Linux build of a touched source started 5.6 s
+after the touch instead of 0.4 s. It is taken on the host, around the container for steamrt
+and appimage, and inside the image when the script already runs there (CI), where both
+images have `flock`. The descriptor, 9, the highest dash takes, is closed for every command
+the script runs (`9>&-`, on a call of `steamsdk` or `appimagesdk` too), so nothing a build
+starts can keep the lock past the script, and a command added to a build script needs the
+same. For that reason the last command is never run with `exec`: the redirection would
+close the script's own descriptor and let the lock go. msvc-wine's `configure` is a script
+of its own and takes the lock when run by hand; `build` calls it with
+`BGAME_LOCKED_BUILD_DIR` naming the directory it already holds, which makes the function
+return, since a second `flock` on the file would wait on the first for good. Checked that
+day with stub tools in a copy of the scripts, under bash and under dash in the appimage
+image: each script alone, two at once taking twice the time of one, the descriptor closed
+in every tool, the nested configure, a configure by hand waiting behind a build. Not run
+for real with the lock: any build but the Linux one. What it guards against: two ninja processes in one build
 directory fail CMake's `try_compile` (the s2n probes) and can wedge `.ninja_deps` ("premature
 end of file; recovering" on every run, everything rebuilt every time; repair with `ninja -t
 recompact`), and the same race can leave an object recorded with no dependencies, which then
 never rebuilds when a header changes: `ninja -t deps | grep "#deps 0,"` finds them, touching
-their sources fixes them. Not covered: the build scripts of the other platforms, which have
-watchers too and no lock, a `cmake` or `ninja` run by hand in the directory, and builds in
-two directories at once, which share the generated shader headers. A build after an edit is
+their sources fixes them. Not covered: `cmd/win/build.bat`, a `cmake` or `ninja` run by hand in the directory, and
+builds in two directories at once, which share the generated shader headers. A build after an edit is
 still the watcher's when one runs, and waiting for it is a wait for the reload
 (`wait_reload` in `rc.md`) or for the module's time to pass the source's, not a second
 build. Whether one is running is asked with a write, not by watching the log for a while:

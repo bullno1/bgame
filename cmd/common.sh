@@ -46,6 +46,21 @@ ROOT=$(pwd -P)
 BGAME_DIR=$(cd -P "${CMD_DIR}/../.." && pwd -P)
 BGAME_DIR=${BGAME_DIR#"${ROOT}"/}
 
+lock_build_dir() {
+	if [ "${BGAME_LOCKED_BUILD_DIR:-}" = "$1" ]
+	then
+		return
+	fi
+
+	mkdir -p "$1"
+	exec 9>"$1/.lock"
+	if ! flock -n 9
+	then
+		echo "Waiting for another build of $1"
+		flock 9
+	fi
+}
+
 require_tests() {
 	if [ -z "${TESTS}" ]
 	then

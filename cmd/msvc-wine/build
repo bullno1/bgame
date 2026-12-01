@@ -5,6 +5,7 @@ RELOADABLE=OFF
 . "${CMD_DIR}/../common.sh"
 
 OUT=".build/msvc-wine/${BUILD_TYPE}"
+lock_build_dir "${OUT}"
 
-[ -f "${OUT}/build.ninja" ] || "${CMD_DIR}/configure"
-exec cmake --build "${OUT}"
+[ -f "${OUT}/build.ninja" ] || BGAME_LOCKED_BUILD_DIR="${OUT}" "${CMD_DIR}/configure" 9>&-
+cmake --build "${OUT}" 9>&-

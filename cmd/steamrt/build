@@ -6,6 +6,7 @@ CMD_DIR=$(dirname "$0")
 
 OUT=".build/steamrt/${BUILD_DIR}"
 mkdir -p .build/steamrt
+lock_build_dir "${OUT}"
 
 if [ ! -f "${OUT}/build.ninja" ]
 then
@@ -20,7 +21,8 @@ then
 		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
-		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		9>&-
 fi
 
-steamsdk cmake --build "${OUT}"
+steamsdk cmake --build "${OUT}" 9>&-

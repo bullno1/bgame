@@ -5,13 +5,7 @@ CMD_DIR=$(dirname "$0")
 
 OUT=".build/linux/${BUILD_DIR}"
 
-mkdir -p "${OUT}"
-exec 9>"${OUT}/.lock"
-if ! flock -n 9
-then
-	echo "Waiting for another build of ${OUT}"
-	flock 9
-fi
+lock_build_dir "${OUT}"
 
 if [ ! -f "${OUT}/build.ninja" ]
 then

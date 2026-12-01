@@ -5,10 +5,11 @@ RELOADABLE=OFF
 . "${CMD_DIR}/../common.sh"
 
 OUT=".build/web/${BUILD_TYPE}"
+lock_build_dir "${OUT}"
 
 if [ ! -f "${OUT}/build.ninja" ]
 then
-	embuilder build libc sdl3
+	embuilder build libc sdl3 9>&-
 	emcmake cmake \
 		-G "Ninja" \
 		-S . \
@@ -19,7 +20,8 @@ then
 		-DPLATFORM_NAME="web" \
 		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
-		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		9>&-
 fi
 
-cmake --build "${OUT}"
+cmake --build "${OUT}" 9>&-

@@ -8,6 +8,7 @@ RELOADABLE=OFF
 OUT=".build/appimage/${BUILD_DIR}"
 BIN="bin/appimage/${BUILD_DIR}"
 mkdir -p .build/appimage
+lock_build_dir "${OUT}"
 
 if [ ! -f "${OUT}/build.ninja" ]
 then
@@ -22,9 +23,11 @@ then
 		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
-		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		9>&-
 fi
 
-appimagesdk cmake --build "${OUT}"
+appimagesdk cmake --build "${OUT}" 9>&-
 appimagesdk "${BGAME_DIR}/cmd/appimage/pack" \
-	"${OUT}" "${BIN}" "${APP}" "${APP_IMAGE_DIR}" "${APP_IMAGE_BUNDLE}"
+	"${OUT}" "${BIN}" "${APP}" "${APP_IMAGE_DIR}" "${APP_IMAGE_BUNDLE}" \
+	9>&-
