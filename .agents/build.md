@@ -44,24 +44,33 @@ to stand in for its unit, and that compile needs the build's `-DNDEBUG`, or bsfn
 the module was never bound. The transition glide was checked that way, with a floating element
 retargeted in each phase. They are also sandboxed and cannot see the user's processes: if
 `./cmd/linux/watch` is running, it builds on every write under the project's `src` or `deps`,
-including the headers a build generates into its `src/gen`. Two ninja processes in one build
+including the headers a build generates into its `src/gen`. `cmd/linux/build` takes a lock
+on its build directory since 2026-12-01 (`flock` on `.lock` inside it, held from before the
+configure until the script ends), so a session runs it whenever it wants a build: behind the
+watcher's it says that it waits, then finds its work done or does it. The lock is the
+kernel's on the file, which the sandbox shares with the host: with it held from a session
+for six seconds, the watcher's build of a touched source started 5.6 s after the touch
+instead of 0.4 s. The descriptor is closed for cmake, so nothing a build starts can keep
+the lock past the script. What it guards against: two ninja processes in one build
 directory fail CMake's `try_compile` (the s2n probes) and can wedge `.ninja_deps` ("premature
 end of file; recovering" on every run, everything rebuilt every time; repair with `ninja -t
-recompact`). The same race can leave an object recorded with no dependencies, which then never
-rebuilds when a header changes: `ninja -t deps | grep "#deps 0,"` finds them, touching their
-sources fixes them. When `.ninja_log` moves without you building, let the watcher build and
-wait for it to go quiet instead of running `./cmd/linux/build`. Whether one is running is
-asked with a write, not by watching the log for a while: the watcher listens for a file
-closed after writing under the watched directories, sees a session's writes (an edit by the
-session's file tool writes a temporary file beside the target and renames it, which is such
-a close), drains for 0.3 s and builds, so after an edit or a `touch` of a watched source
-the log moves within a second or there is no watcher. Measured on 2026-12-01: 0.40 s after
-a `touch`, and after each of six edits the module was rebuilt before the session's next
-command. The session's first edit that day was built only 20 s after it, for a reason not
-found (a watcher started in between builds once at its start), and sixteen seconds of
-watching the log had by then concluded that none was running.
-The watcher leaves nothing else to see, no lock and no pid file, and nothing serializes its
-ninja against a session's. In the game F12 opens the debug
+recompact`), and the same race can leave an object recorded with no dependencies, which then
+never rebuilds when a header changes: `ninja -t deps | grep "#deps 0,"` finds them, touching
+their sources fixes them. Not covered: the build scripts of the other platforms, which have
+watchers too and no lock, a `cmake` or `ninja` run by hand in the directory, and builds in
+two directories at once, which share the generated shader headers. A build after an edit is
+still the watcher's when one runs, and waiting for it is a wait for the reload
+(`wait_reload` in `rc.md`) or for the module's time to pass the source's, not a second
+build. Whether one is running is asked with a write, not by watching the log for a while:
+the watcher listens for a file closed after writing under the watched directories, sees a
+session's writes (an edit by the session's file tool writes a temporary file beside the
+target and renames it, which is such a close), drains for 0.3 s and builds, so after an edit
+or a `touch` of a watched source the log moves within a second or there is no watcher.
+Measured on 2026-12-01: 0.40 s after a `touch`, and after each of six edits the module was
+rebuilt before the session's next command. The session's first edit that day was built only
+20 s after it, for a reason not found (a watcher started in between builds once at its
+start), and sixteen seconds of watching the log had by then concluded that none was running.
+In the game F12 opens the debug
 overlay with a scene switcher, a Reload button, and `cf_draw3d_stats` under "Render stats".
 
 ## CI and platform builds

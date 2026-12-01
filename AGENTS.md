@@ -44,8 +44,8 @@ From the root of a project that uses bgame:
 ```
 
 `BUILD_TYPE` and `RELOADABLE` in the environment choose the configuration. Before the first
-build or run of a session read `.agents/build.md`: a watcher may already be building, and two
-ninja processes in one build directory break it.
+build or run of a session read `.agents/build.md`: a watcher may already be building, which
+the Linux build script waits for and no other does.
 
 ## Layout
 

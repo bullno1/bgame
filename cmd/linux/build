@@ -5,6 +5,14 @@ CMD_DIR=$(dirname "$0")
 
 OUT=".build/linux/${BUILD_DIR}"
 
+mkdir -p "${OUT}"
+exec 9>"${OUT}/.lock"
+if ! flock -n 9
+then
+	echo "Waiting for another build of ${OUT}"
+	flock 9
+fi
+
 if [ ! -f "${OUT}/build.ninja" ]
 then
 	cmake \
@@ -18,7 +26,8 @@ then
 		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
-		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		9>&-
 fi
 
-cmake --build "${OUT}"
+cmake --build "${OUT}" 9>&-

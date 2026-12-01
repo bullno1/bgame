@@ -389,8 +389,13 @@
   call overwrites. Answering only then also orders it with what follows: the `key
   return` behind it is pushed after the text was pumped. Checked in the game that day:
   a line typed into the console's field of the F12 tools and entered ran its command.
-  Not tried: text into CF's input text, more than ASCII, a call cancelled before the
-  pump.
+  A push SDL refuses is an `err` at once with SDL's reason, since an event never
+  queued looks to the scan like one already taken: SDL clears its error when an event
+  filter dropped the event, so an empty reason is reported as that. What an
+  `ok` says is that the event went through the pump, not that a field took the
+  characters: with nothing holding the keyboard they are dropped and the answer is the
+  same. Not tried: a refused push, text into CF's input text, more than ASCII, a call
+  cancelled before the pump.
 - Dear imgui is driven by the same events and by nothing else yet. What works: a key
   (F12 opened the game's debug tools, return submitted a field), a click at a position
   (one outside every window took the keyboard from a field), text. What is missing is
