@@ -1054,7 +1054,16 @@ run_transitions(bgame_ui_tree_t* tree) {
 		if (node->hidden) { continue; }
 		const bgame_ui_transition_t* tr = &node->decl.transition;
 		const bgame_ui_element_transform_t* transform = &node->decl.transform;
+		CF_V2 origin = { 0 };
+		for (const bgame_ui_node_t* p = node->parent; p != NULL; p = p->parent) {
+			if (p->decl.transition.duration > 0.f) {
+				origin = cf_v2(p->bounds.x, p->bounds.y);
+				break;
+			}
+		}
 		bgame_ui_rect_t target = node->bounds;
+		target.x -= origin.x;
+		target.y -= origin.y;
 		// A subtree leaves with its ancestor, so a child's exit pose plays along
 		bool exiting = tr->exiting;
 		for (const bgame_ui_node_t* p = node->parent; p != NULL && !exiting; p = p->parent) {
@@ -1149,7 +1158,10 @@ run_transitions(bgame_ui_tree_t* tree) {
 		node->unhoverable = rec->phase == BGAME_UI_TRANSITION_ENTERING || rec->phase == BGAME_UI_TRANSITION_EXITING;
 
 		translate_subtree(node, rec->displayed.x - target.x, rec->displayed.y - target.y);
-		display_node_at(node, rec->displayed);
+		bgame_ui_rect_t displayed = rec->displayed;
+		displayed.x += origin.x;
+		displayed.y += origin.y;
+		display_node_at(node, displayed);
 		switch (rec->phase) {
 			case BGAME_UI_TRANSITION_ENTERING: make_node_pose(node, &tr->enter, 1.f - t); break;
 			case BGAME_UI_TRANSITION_EXITING: make_node_pose(node, &tr->exit, t); break;
