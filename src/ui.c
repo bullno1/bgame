@@ -1045,6 +1045,11 @@ make_node_pose(bgame_ui_node_t* node, const bgame_ui_transform_t* transform, flo
 	node->has_pose = true;
 }
 
+static bgame_ui_curve_fn_t
+transition_curve(const bgame_ui_transition_t* transition) {
+	return transition->curve != NULL ? transition->curve : cf_smoothstep;
+}
+
 static void
 run_transitions(bgame_ui_tree_t* tree) {
 	barena_t* arena = bgame_frame_arena();
@@ -1124,8 +1129,7 @@ run_transitions(bgame_ui_tree_t* tree) {
 		float progress = tr->duration > 0.f ? BMIN(rec->elapsed / tr->duration, 1.f) : 1.f;
 		float glide = tr->duration > 0.f ? BMIN(rec->glide_elapsed / tr->duration, 1.f) : 1.f;
 		float transform_glide = BMIN(rec->transform_elapsed / tr->duration, 1.f);
-		bgame_ui_curve_fn_t curve = tr->curve != NULL ? tr->curve : cf_smoothstep;
-		float t = curve(progress);
+		bgame_ui_curve_fn_t curve = transition_curve(tr);
 		if (transform_glide >= 1.f) {
 			rec->transform_initial = rec->transform_target;
 			rec->transform_displayed = rec->transform_target;
@@ -1162,11 +1166,6 @@ run_transitions(bgame_ui_tree_t* tree) {
 		displayed.x += origin.x;
 		displayed.y += origin.y;
 		display_node_at(node, displayed);
-		switch (rec->phase) {
-			case BGAME_UI_TRANSITION_ENTERING: make_node_pose(node, &tr->enter, 1.f - t); break;
-			case BGAME_UI_TRANSITION_EXITING: make_node_pose(node, &tr->exit, t); break;
-			default: break;
-		}
 
 		bhamt_put(&tree->transitions, node->id, rec, arena);
 	}
@@ -1176,6 +1175,13 @@ static void
 run_transforms(bgame_ui_tree_t* tree) {
 	for (bgame_ui_node_t* node = tree->first_transition; node != NULL; node = node->next_transition) {
 		if (node->hidden) { continue; }
+		const bgame_ui_transition_t* tr = &node->decl.transition;
+		float t = transition_curve(tr)(node->transition_state.progress);
+		switch (node->transition->phase) {
+			case BGAME_UI_TRANSITION_ENTERING: make_node_pose(node, &tr->enter, 1.f - t); break;
+			case BGAME_UI_TRANSITION_EXITING: make_node_pose(node, &tr->exit, t); break;
+			default: break;
+		}
 		make_node_pose(node, &node->transition->transform_displayed, 1.f);
 	}
 	for (bgame_ui_node_t* node = tree->first_transform; node != NULL; node = node->next_transform) {

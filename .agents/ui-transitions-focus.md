@@ -80,14 +80,54 @@
   attached to the element stay where the layout put them. On an element that is also
   entering or leaving the two are one pose, the transform applied first and the
   phase's around it, opacities multiplied, so a shrinking exit shrinks the transform's
-  offset with it. The poses of transforms are made after every transition has run,
-  since a glide of an ancestor moves the box the pivot is taken from; an enter or exit
-  pose is still made in the loop of `run_transitions`, before an ancestor declared
-  earlier has translated the subtree, so one with a shrink or a rotation under a gliding
-  ancestor takes its pivot a glide's step off (not looked into further). An identity
+  offset with it. Every pose is made after every transition has run
+  (`run_transforms`), an element's enter or exit pose and then its transform's, since a
+  glide of an ancestor moves the box the pivot is taken from. An enter or exit pose was
+  made in the loop of `run_transitions` at first, before an ancestor had translated the
+  subtree, and one with a shrink or a rotation under a gliding ancestor turned or shrank
+  about a point as far off its box as the ancestor still had to glide. Checked with a
+  headless driver by the pose commands of every frame: under an element that glides, a
+  shrink and a half turn on the enter and a shrink on the exit leave the centre of the
+  box where it is, and the matrices of an element with an enter pose and a transform
+  under nothing that glides are the same as before. An identity
   transform on an element without a transition costs nothing. Checked in the game with a
   transform put on the dungeon's portraits for the check, on an element with a
   transition and on a child without one, the positions read from screenshots. No test.
+  A rotation is counter-clockwise on screen, as the header says, and that holds on the
+  CF fork only: `make_node_pose` negates the angle for the UI's space, y down, which is
+  right for a matrix that turns counter-clockwise for a positive angle where y is up.
+  Upstream's `cf_make_rotation`, `cf_make_transform_TSR` and `CF_MAKE_TSR` are the
+  transpose of that, so `cf_draw_rotate` turns clockwise there, as upstream's camera
+  topic documents, and a pose's rotation came out clockwise; no declaration had one
+  until a game put one on an element, where a recording showed it. The fork's builders
+  were given the direction of `cf_mul_sc_v2`, by the user's word, instead of a sign
+  dropped here. `bgame_lerp_transform` takes its matrix from the same builder, so its
+  rotation changed direction with it; nothing was found calling it.
+  A rotation glides as the number it is, so a declared angle that wraps (270 degrees to
+  0) turns the long way: the caller keeps it unwrapped.
+  A box is recorded and glided in the space of the nearest ancestor that has a
+  transition, not in the UI's: `run_transitions` takes the element's laid out box off that
+  ancestor's laid out origin, which is still the layout's then, a child being run before
+  its parents, and the ancestor's own glide translates the subtree. So a child that keeps
+  its place inside a gliding parent has an unchanged target and is carried once; one
+  whose place inside changes too glides that change while it is carried; and a floating
+  child with a transition that is declared inside the gliding element and attached
+  elsewhere glides against the carry and stays where it is on screen. In the UI's space,
+  as it was at first, the child saw its own box change and started a glide to it under a
+  parent that translated it by what was left of its own: a whole move behind where it
+  was shown and double the travel, three times with three levels, and the child attached
+  elsewhere was dragged off and back. The nearest ancestor with a transition and not the
+  parent, so that under a parent without one that the layout moves a child still glides,
+  and an element with no such ancestor is as it was. The subtraction rounds differently
+  as the ancestor moves, which `rect_equal`'s tolerance takes, so the child reports no
+  move. Not handled: an element whose nearest such ancestor is another one than last
+  frame, whose record is then read in the new space, one jump; a floating child without
+  a transition of its own, still translated with the element it is declared in wherever
+  it is attached; a record across the reload that brings this change in. Checked with a
+  headless driver of the UI core, a child of each of those kinds under an element that
+  glides, whole and fractional positions, by the boxes and the phases read every frame;
+  and in a game by a recording of a child with a transition inside a floating element
+  that glides. No test.
 - A custom property animates through `bgame_ui_tween`: one float per element and tag,
   gliding from the current value when the target changes and landing on it exactly, timed by
   `bgame_ui_dt` so a headless test drives it. Called inside the declaration it is the
