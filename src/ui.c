@@ -350,6 +350,12 @@ node_in_flow(const bgame_ui_node_t* node) {
 }
 
 static bool
+node_attached_elsewhere(const bgame_ui_node_t* node) {
+	bgame_ui_attach_t attach = node->decl.floating.attach;
+	return attach == BGAME_UI_ATTACH_ELEMENT || attach == BGAME_UI_ATTACH_ROOT;
+}
+
+static bool
 node_clips(const bgame_ui_node_t* node) {
 	return node->decl.clip.horizontal || node->decl.clip.vertical;
 }
@@ -994,6 +1000,7 @@ layout_tree(bgame_ui_tree_t* tree) {
 static void
 translate_subtree(bgame_ui_node_t* node, float dx, float dy) {
 	for (bgame_ui_node_t* child = node->first_child; child != NULL; child = child->next_sibling) {
+		if (node_attached_elsewhere(child)) { continue; }
 		child->bounds.x += dx;
 		child->bounds.y += dy;
 		child->content.x += dx;
@@ -1060,7 +1067,8 @@ run_transitions(bgame_ui_tree_t* tree) {
 		const bgame_ui_transition_t* tr = &node->decl.transition;
 		const bgame_ui_element_transform_t* transform = &node->decl.transform;
 		CF_V2 origin = { 0 };
-		for (const bgame_ui_node_t* p = node->parent; p != NULL; p = p->parent) {
+		for (const bgame_ui_node_t* n = node; n->parent != NULL && !node_attached_elsewhere(n); n = n->parent) {
+			const bgame_ui_node_t* p = n->parent;
 			if (p->decl.transition.duration > 0.f) {
 				origin = cf_v2(p->bounds.x, p->bounds.y);
 				break;

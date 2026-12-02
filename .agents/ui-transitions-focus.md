@@ -110,9 +110,8 @@
   ancestor's laid out origin, which is still the layout's then, a child being run before
   its parents, and the ancestor's own glide translates the subtree. So a child that keeps
   its place inside a gliding parent has an unchanged target and is carried once; one
-  whose place inside changes too glides that change while it is carried; and a floating
-  child with a transition that is declared inside the gliding element and attached
-  elsewhere glides against the carry and stays where it is on screen. In the UI's space,
+  whose place inside changes too glides that change while it is carried; a floating
+  child attached to its parent is carried like any other. In the UI's space,
   as it was at first, the child saw its own box change and started a glide to it under a
   parent that translated it by what was left of its own: a whole move behind where it
   was shown and double the travel, three times with three levels, and the child attached
@@ -121,13 +120,36 @@
   and an element with no such ancestor is as it was. The subtraction rounds differently
   as the ancestor moves, which `rect_equal`'s tolerance takes, so the child reports no
   move. Not handled: an element whose nearest such ancestor is another one than last
-  frame, whose record is then read in the new space, one jump; a floating child without
-  a transition of its own, still translated with the element it is declared in wherever
-  it is attached; a record across the reload that brings this change in. Checked with a
+  frame, whose record is then read in the new space, one jump; a record across the
+  reload that brings this change in. Checked with a
   headless driver of the UI core, a child of each of those kinds under an element that
   glides, whole and fractional positions, by the boxes and the phases read every frame;
   and in a game by a recording of a child with a transition inside a floating element
   that glides. No test.
+  A floating element attached to the root or to another element is outside every glide:
+  no element it is declared in translates it or what is under it, and its record, and
+  the records under it up to the next transition, are in the UI's space. Its box follows
+  from its anchor and not from where it is declared, and while the declaring element
+  carried it, one without a transition was dragged off its anchor by what the glide had
+  left and came back with it, and one with a transition only stayed by gliding against
+  the carry. These records being all in one space, an element that is attached to
+  another anchor glides from where it was shown to the new one, which is what such an
+  attachment is used for (a frame that follows the focus). Carrying it with its anchor
+  instead was considered and not done: the record would be in the anchor's space, where
+  two anchors of one size give the same target and no glide starts, and a glide between
+  two spaces starts from the wrong place, so a record would have to keep its box on
+  screen and the element that carried it, and an anchor being no ancestor, the pass
+  could no longer be one walk with children before parents. What that leaves: an
+  element attached to something inside an element that glides aims at the anchor's laid
+  out box, the end of the glide. With a transition of the same duration and curve it
+  glides beside the anchor; without one it is there at once, also when the anchor is the
+  element it is declared in, which carried it before this. And an element that changes
+  between the attachment to its parent and another kind changes space, one jump by the
+  origin of the ancestor. Checked with a headless driver, floating children of each
+  attachment with and without a transition under an element that glides, one attached
+  to another anchor on the frame of the move, one declared outside and attached inside;
+  and in a game by the boxes of re-attached elements sampled through their glides, each
+  on the line between its ends. No test.
 - A custom property animates through `bgame_ui_tween`: one float per element and tag,
   gliding from the current value when the target changes and landing on it exactly, timed by
   `bgame_ui_dt` so a headless test drives it. Called inside the declaration it is the
