@@ -408,19 +408,8 @@ loc_file(bgame_ui_loc_t loc) {
 	return loc.file != NULL ? bgame_project_file(loc.file) : "?";
 }
 
-void
-bgame_ui_report(bgame_ui_loc_t loc, const char* message) {
-	if (ui_open == NULL) {
-		if (loc.file != NULL) {
-			BFMT_ERROR(loc_file(loc), ":", loc.line, ": ", message);
-		} else {
-			BFMT_ERROR(message);
-		}
-		return;
-	}
-
-	bgame_ui_tree_t* tree = ui_current;
-	bgame_ui_node_t* node = ui_open;
+static void
+report_on_node(bgame_ui_tree_t* tree, bgame_ui_node_t* node, bgame_ui_loc_t loc, const char* message) {
 	bgame_ui_problem_t* problem = bgame_alloc_for_frame(sizeof(bgame_ui_problem_t), _Alignof(bgame_ui_problem_t));
 	*problem = (bgame_ui_problem_t){
 		.info = {
@@ -436,6 +425,20 @@ bgame_ui_report(bgame_ui_loc_t loc, const char* message) {
 	node->problems = problem;
 	tree->problems = problem;
 	++tree->num_problems;
+}
+
+void
+bgame_ui_report(bgame_ui_loc_t loc, const char* message) {
+	if (ui_open == NULL) {
+		if (loc.file != NULL) {
+			BFMT_ERROR(loc_file(loc), ":", loc.line, ": ", message);
+		} else {
+			BFMT_ERROR(message);
+		}
+		return;
+	}
+
+	report_on_node(ui_current, ui_open, loc, message);
 }
 
 bgame_ui_id_t
@@ -1057,6 +1060,12 @@ transition_curve(const bgame_ui_transition_t* transition) {
 	return transition->curve != NULL ? transition->curve : cf_smoothstep;
 }
 
+static bool
+record_glides(const bgame_ui_transition_record_t* rec) {
+	return fabsf(rec->displayed.x - rec->target.x) >= EPSILON
+		|| fabsf(rec->displayed.y - rec->target.y) >= EPSILON;
+}
+
 static void
 run_transitions(bgame_ui_tree_t* tree) {
 	barena_t* arena = bgame_frame_arena();
@@ -1169,6 +1178,7 @@ run_transitions(bgame_ui_tree_t* tree) {
 		node->transition_state = (bgame_ui_transition_state_t){ .phase = rec->phase, .progress = progress };
 		node->unhoverable = rec->phase == BGAME_UI_TRANSITION_ENTERING || rec->phase == BGAME_UI_TRANSITION_EXITING;
 
+		if (record_glides(rec)) { ++tree->num_gliding; }
 		translate_subtree(node, rec->displayed.x - target.x, rec->displayed.y - target.y);
 		bgame_ui_rect_t displayed = rec->displayed;
 		displayed.x += origin.x;
@@ -1176,6 +1186,51 @@ run_transitions(bgame_ui_tree_t* tree) {
 		display_node_at(node, displayed);
 
 		bhamt_put(&tree->transitions, node->id, rec, arena);
+	}
+}
+
+static bool
+node_is_under(const bgame_ui_node_t* node, const bgame_ui_node_t* ancestor) {
+	for (const bgame_ui_node_t* p = node->parent; p != NULL; p = p->parent) {
+		if (p == ancestor) { return true; }
+	}
+	return false;
+}
+
+static bool
+node_glides_with(const bgame_ui_node_t* node, const bgame_ui_node_t* mover) {
+	const bgame_ui_transition_t* own = &node->decl.transition;
+	const bgame_ui_transition_t* other = &mover->decl.transition;
+	if (own->duration <= 0.f) { return false; }
+	if (own->duration == other->duration && transition_curve(own) == transition_curve(other)) { return true; }
+	return !node_is_under(node, mover);
+}
+
+static void
+report_floating_not_following(bgame_ui_tree_t* tree) {
+	if (tree->num_gliding == 0) { return; }
+
+	for (bgame_ui_node_t* node = tree->first_floating; node != NULL; node = node->next_floating) {
+		if (node->decl.floating.attach != BGAME_UI_ATTACH_ELEMENT) { continue; }
+		const bgame_ui_node_t* anchor = find_node(tree, node->decl.floating.target);
+		if (anchor == NULL || anchor->hidden) { continue; }
+
+		for (const bgame_ui_node_t* mover = anchor; mover != NULL; mover = mover->parent) {
+			const bgame_ui_transition_record_t* rec = mover->transition;
+			if (rec != NULL && record_glides(rec) && !node_glides_with(node, mover)) {
+				report_on_node(tree, node, BUI_AT_ELEMENT, bgame_print(
+					anchor == node->parent
+						? "Attaches to its parent with BGAME_UI_ATTACH_ELEMENT, so it does not follow the transition of the element at "
+						: "Its target moves with the transition of the element at ",
+					loc_file(mover->loc), ":", mover->loc.line,
+					anchor == node->parent
+						? ": use BGAME_UI_ATTACH_PARENT instead"
+						: ", which it does not follow: either declare it under its target with BGAME_UI_ATTACH_PARENT, or give it a transition of the same duration and curve"
+				).chars);
+				break;
+			}
+			if (node_attached_elsewhere(mover)) { break; }
+		}
 	}
 }
 
@@ -1540,6 +1595,7 @@ bgame_ui_end(void) {
 
 	layout_tree(tree);
 	run_transitions(tree);
+	report_floating_not_following(tree);
 	run_transforms(tree);
 	emit_tree_commands(tree);
 	bgame_ui_focus_end();

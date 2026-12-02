@@ -109,9 +109,9 @@
   transition, not in the UI's: `run_transitions` takes the element's laid out box off that
   ancestor's laid out origin, which is still the layout's then, a child being run before
   its parents, and the ancestor's own glide translates the subtree. So a child that keeps
-  its place inside a gliding parent has an unchanged target and is carried once; one
-  whose place inside changes too glides that change while it is carried; a floating
-  child attached to its parent is carried like any other. In the UI's space,
+  its place inside a gliding parent has an unchanged target and moves with it once; one
+  whose place inside changes too glides that change while it moves with the parent; a
+  floating child attached to its parent moves with it like any other. In the UI's space,
   as it was at first, the child saw its own box change and started a glide to it under a
   parent that translated it by what was left of its own: a whole move behind where it
   was shown and double the travel, three times with three levels, and the child attached
@@ -130,26 +130,45 @@
   no element it is declared in translates it or what is under it, and its record, and
   the records under it up to the next transition, are in the UI's space. Its box follows
   from its anchor and not from where it is declared, and while the declaring element
-  carried it, one without a transition was dragged off its anchor by what the glide had
-  left and came back with it, and one with a transition only stayed by gliding against
-  the carry. These records being all in one space, an element that is attached to
+  translated it, one without a transition was dragged off its anchor by what the glide
+  had left and came back with it, and one with a transition only stayed by gliding
+  against that. These records being all in one space, an element that is attached to
   another anchor glides from where it was shown to the new one, which is what such an
-  attachment is used for (a frame that follows the focus). Carrying it with its anchor
-  instead was considered and not done: the record would be in the anchor's space, where
-  two anchors of one size give the same target and no glide starts, and a glide between
-  two spaces starts from the wrong place, so a record would have to keep its box on
-  screen and the element that carried it, and an anchor being no ancestor, the pass
+  attachment is used for (a frame that follows the focus). Having it follow its anchor's
+  glide instead was considered and not done: the record would be in the anchor's space,
+  where two anchors of one size give the same target and no glide starts, and a glide
+  between two spaces starts from the wrong place, so a record would have to keep its box
+  on screen and the element it followed, and an anchor being no ancestor, the pass
   could no longer be one walk with children before parents. What that leaves: an
   element attached to something inside an element that glides aims at the anchor's laid
   out box, the end of the glide. With a transition of the same duration and curve it
   glides beside the anchor; without one it is there at once, also when the anchor is the
-  element it is declared in, which carried it before this. And an element that changes
+  element it is declared in, which it followed before this. An element that does not
+  follow so is reported (`report_floating_not_following`): one attached by id to a
+  gliding element or to something that moves with one, on the frames that element is
+  off its laid out position. Declared under the gliding element, it is reported unless
+  its own transition has that element's duration and curve, since it followed that
+  element exactly before. Declared outside, only when it has no transition at all: one with a
+  transition of its own glides on its own time on purpose, as a frame that follows the
+  focus does, which can neither be declared under whatever has the focus nor match
+  every element's transition. Not on the declaration alone, which would flag every such
+  element under an ancestor whose transition only fades and never moves; the cost is a
+  problem that comes and goes with each glide, read in the log rather than in the
+  inspector. The message names the gliding element and what to declare instead: the
+  attachment to the parent when the anchor is the parent, else the element under its
+  anchor or the gliding element's transition. The check returns at once on a frame
+  where nothing glides, which `run_transitions` counts, so it costs nothing at rest;
+  while something glides it walks up from each such element's anchor, and from the
+  element only to tell a transition that differs under the gliding element from one
+  outside it. Not reported: an element whose longer transition is still running when
+  the gliding element's has ended. And an element that changes
   between the attachment to its parent and another kind changes space, one jump by the
   origin of the ancestor. Checked with a headless driver, floating children of each
   attachment with and without a transition under an element that glides, one attached
-  to another anchor on the frame of the move, one declared outside and attached inside;
+  to another anchor on the frame of the move, one declared outside and attached inside,
+  with the problems of every frame read back through the inspector's tree;
   and in a game by the boxes of re-attached elements sampled through their glides, each
-  on the line between its ends. No test.
+  on the line between its ends, and no problem logged. No test.
 - A custom property animates through `bgame_ui_tween`: one float per element and tag,
   gliding from the current value when the target changes and landing on it exactly, timed by
   `bgame_ui_dt` so a headless test drives it. Called inside the declaration it is the

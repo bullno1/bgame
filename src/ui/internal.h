@@ -99,6 +99,7 @@ typedef struct {
 	int num_content;
 	int num_clip;
 	int num_transition;
+	int num_gliding;
 	int num_transform;
 	bgame_ui_command_t* commands;
 	int num_commands;

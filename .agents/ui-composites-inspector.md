@@ -105,7 +105,10 @@
   (claims stay declared in the element, the query is the cross-check and still answers
   false), a duplicate id, and an element still open when the frame ends. The last
   lands on the outermost element left open, not on the culprit, since every close after
-  the missing one closes one level too deep. A missing float target is not a problem:
+  the missing one closes one level too deep. What only the layout or the transitions
+  show is reported after the declaration, on the node it is about (`report_on_node`),
+  before the commands and the log are made, as a floating element that does not follow
+  its target through an ancestor's glide is (`ui-transitions-focus.md`). A missing float target is not a problem:
   the caller often cannot know, and hiding is the right answer. A duplicate id is salted
   with its occurrence, hashed under the first element's id, so the second has state, a
   transition record, a focus node and an inspector row of its own and its children do
