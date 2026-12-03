@@ -14,6 +14,7 @@
 #include <bfmt_cldr.h>
 
 #define BLIB_REALLOC bgame_realloc
+#define BCO_ASSERT(COND, MSG) CF_ASSERT((COND) && (MSG))
 #define BLIB_IMPLEMENTATION
 #include <bhash.h>
 #include <barray.h>
