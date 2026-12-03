@@ -4,7 +4,7 @@
 #include <bgame/rc.h>
 #include <cute_input.h>
 
-#define BGAME_RC_INPUT_ACK_FRAMES 120
+#define BGAME_RC_INPUT_ACK_SECONDS 3.
 #define BGAME_RC_INPUT_NAME_MAX 32
 
 typedef struct {

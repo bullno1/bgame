@@ -9,7 +9,9 @@
 #include <cute_defines.h>
 #include <cute_c_runtime.h>
 #include <cute_multithreading.h>
+#include <cute_time.h>
 #include <limits.h>
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,10 +33,31 @@ AUTOLIST_DEFINE(bgame__rc_event_list)
 #define RC_EVENT_NAME_MAX 48
 #define RC_LOG_TEXT_MAX (BLOG_LINE_BUF_SIZE + 512)
 #define RC_LOG_QUEUE_MAX (16 * 1024)
+#define RC_UPDATE_SECONDS_MAX 1.
 
 static_assert(RC_MAX_CONNECTIONS <= 32, "A connection is a bit in a row's subscribers");
 
 typedef struct rc_connection_s rc_connection_t;
+
+#define RC_CLOCK_COUNT (BGAME_RC_CLOCK_SECONDS + 1)
+#define RC_SECONDS_WHOLE_MAX 0x1p53
+#define RC_SECONDS(VALUE) bfmt_with(rc_format_seconds, (VALUE), { 0 })
+
+static const char* const rc_clock_units[RC_CLOCK_COUNT] = {
+	[BGAME_RC_CLOCK_UPDATE] = "updates",
+	[BGAME_RC_CLOCK_RENDER] = "renders",
+	[BGAME_RC_CLOCK_SECONDS] = "seconds",
+};
+
+static bfmt_formatter(double, rc_format_seconds, bfmt_no_options_t) {
+	(void)options;
+	if (value < RC_SECONDS_WHOLE_MAX && value == floor(value)) {
+		bfmt_print(ctx, (long long)value);
+	} else {
+		bfmt_print(ctx, bfmt(value, { .style = BFMT_FLOAT_GENERAL }));
+	}
+}
+bfmt_register_formatter(double, rc_format_seconds, bfmt_no_options_t)
 
 struct bgame_rc_call_s {
 	rc_connection_t* connection;
@@ -42,7 +65,7 @@ struct bgame_rc_call_s {
 	bool spawned;
 	bool has_result;
 	bgame_rc_status_t result;
-	int frame;
+	double began_at[RC_CLOCK_COUNT];
 	int args;
 	char line[RC_LINE_MAX];
 	_Alignas(bgame_max_align_t) char state[RC_STATE_MAX];
@@ -52,7 +75,7 @@ struct rc_connection_s {
 	bgame_rc_handle_t handle;
 	bool eof;
 	bool skipping;
-	int timeout;
+	double timeout;
 	int in_len;
 	char in[RC_LINE_MAX];
 	int gamepad;
@@ -74,6 +97,9 @@ typedef struct {
 	int instance;
 	char identity[RC_ENDPOINT_MAX];
 	int reloads;
+	uint64_t update_ticks;
+	uint64_t real_ticks;
+	double clocks[RC_CLOCK_COUNT];
 	rc_connection_t connections[RC_MAX_CONNECTIONS];
 	barray(rc_event_row_t) events;
 	barray(char) event_line;
@@ -427,9 +453,9 @@ bgame_rc_args(const bgame_rc_call_t* call) {
 	return call->line + call->args;
 }
 
-int
-bgame_rc_frame(const bgame_rc_call_t* call) {
-	return call->frame;
+double
+bgame_rc_clock(const bgame_rc_call_t* call, bgame_rc_clock_t clock) {
+	return rc->clocks[clock] - call->began_at[clock];
 }
 
 void*
@@ -487,7 +513,7 @@ rc_begin_call(rc_connection_t* connection) {
 	call->active = true;
 	call->spawned = false;
 	call->has_result = false;
-	call->frame = 0;
+	for (int i = 0; i < RC_CLOCK_COUNT; ++i) { call->began_at[i] = rc->clocks[i]; }
 	memset(call->state, 0, sizeof(call->state));
 	barray_clear(connection->result);
 
@@ -504,12 +530,13 @@ rc_begin_call(rc_connection_t* connection) {
 static void
 rc_check_timeout(rc_connection_t* connection) {
 	bgame_rc_call_t* call = &connection->call;
-	++call->frame;
-	if (connection->timeout == 0 || call->frame < connection->timeout) { return; }
+	if (connection->timeout <= 0. || bgame_rc_clock(call, BGAME_RC_CLOCK_SECONDS) < connection->timeout) {
+		return;
+	}
 
 	rc_cancel_call(connection);
 	if (!call->has_result) {
-		bgame_rc_err(call, "timed out after ", connection->timeout, " frames");
+		bgame_rc_err(call, "timed out after ", RC_SECONDS(connection->timeout), " seconds");
 	}
 	rc_end_call(connection, call->result);
 }
@@ -651,7 +678,7 @@ rc_close_connection(rc_connection_t* connection) {
 	connection->handle = 0;
 	connection->eof = false;
 	connection->skipping = false;
-	connection->timeout = 0;
+	connection->timeout = 0.;
 	connection->gamepad = 0;
 	connection->in_len = 0;
 	connection->out_sent = 0;
@@ -775,6 +802,8 @@ bgame_rc_start(bgame_rc_options_t options) {
 
 	rc = bgame_zalloc(sizeof(rc_state_t), bgame_default_allocator);
 	rc_state_size = sizeof(rc_state_t);
+	rc->update_ticks = CF_TICKS;
+	rc->real_ticks = cf_get_ticks();
 	rc->listener = listener;
 	rc->instance = instance;
 	memcpy(rc->identity, identity, sizeof(identity));
@@ -815,9 +844,25 @@ bgame_rc_stop(void) {
 	rc = NULL;
 }
 
+static int
+rc_count_updates(uint64_t ticks) {
+	if (CF_DELTA_TIME_FIXED <= 0.f) { return ticks != 0; }
+
+	double ticks_per_update = (double)CF_DELTA_TIME_FIXED * (double)cf_get_tick_frequency();
+	return (int)llround((double)ticks / ticks_per_update);
+}
+
 void
 bgame_rc_update(void) {
 	if (rc == NULL) { return; }
+
+	uint64_t real_ticks = cf_get_ticks();
+	double seconds = (double)(real_ticks - rc->real_ticks) / (double)cf_get_tick_frequency();
+	rc->clocks[BGAME_RC_CLOCK_UPDATE] += (double)rc_count_updates(CF_TICKS - rc->update_ticks);
+	rc->clocks[BGAME_RC_CLOCK_RENDER] += 1.;
+	rc->clocks[BGAME_RC_CLOCK_SECONDS] += seconds < RC_UPDATE_SECONDS_MAX ? seconds : RC_UPDATE_SECONDS_MAX;
+	rc->update_ticks = CF_TICKS;
+	rc->real_ticks = real_ticks;
 
 	rc_flush_log_queue();
 
@@ -950,18 +995,42 @@ BGAME_RC_COMMAND(help,
 	.run = rc_help,
 );
 
+static bool
+rc_parse_amount(const char* text, double* amount, bgame_rc_clock_t* clock) {
+	char* end;
+	*amount = strtod(text, &end);
+	if (end == text || !(*amount >= 0.) || isinf(*amount)) { return false; }
+	if (*end != ' ' && *end != '\t') { return false; }
+
+	while (*end == ' ' || *end == '\t') { ++end; }
+	for (int i = 0; i < RC_CLOCK_COUNT; ++i) {
+		if (strcmp(end, rc_clock_units[i]) == 0) {
+			*clock = (bgame_rc_clock_t)i;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static bgame_rc_status_t
 rc_wait(bgame_rc_call_t* call) {
-	const char* text = bgame_rc_args(call);
-	char* end;
-	long frames = strtol(text, &end, 10);
-	if (end == text || *end != '\0' || frames < 0) { return bgame_rc_err(call, "usage: wait <frames>"); }
+	double amount;
+	bgame_rc_clock_t clock;
+	if (!rc_parse_amount(bgame_rc_args(call), &amount, &clock)) {
+		return bgame_rc_err(call, "usage: wait <amount> updates|renders|seconds");
+	}
 
-	return bgame_rc_frame(call) < frames ? BGAME_RC_PENDING : BGAME_RC_OK;
+	return bgame_rc_clock(call, clock) < amount ? BGAME_RC_PENDING : BGAME_RC_OK;
 }
 
 BGAME_RC_COMMAND(wait,
-	.help = "wait <frames>: answer after that many frames",
+	.help = "wait <amount> updates|renders|seconds: answer once that much has passed on the clock named. "
+		"An update is one the app ran: each step of a fixed timestep, in which it reads its input, so "
+		"that a render holds none, one or several, and without a fixed timestep each render that "
+		"updates. A render is a frame the app drew. Seconds are real ones, looked at once a render, "
+		"of which a render that took longer than one, the app having stood still, counts as one: "
+		"the answer comes no sooner than asked",
 	.run = rc_wait,
 );
 
@@ -987,20 +1056,21 @@ rc_timeout(bgame_rc_call_t* call) {
 	const char* text = bgame_rc_args(call);
 	if (text[0] != '\0') {
 		char* end;
-		long frames = strtol(text, &end, 10);
-		if (end == text || *end != '\0' || frames < 0 || frames > INT_MAX) {
-			return bgame_rc_err(call, "usage: timeout [<frames>]");
+		double seconds = strtod(text, &end);
+		if (end == text || *end != '\0' || !(seconds >= 0.) || isinf(seconds)) {
+			return bgame_rc_err(call, "usage: timeout [<seconds>]");
 		}
 
-		connection->timeout = (int)frames;
+		connection->timeout = seconds;
 	}
 
-	return bgame_rc_ok(call, connection->timeout);
+	return bgame_rc_ok(call, RC_SECONDS(connection->timeout));
 }
 
 BGAME_RC_COMMAND(timeout,
-	.help = "timeout [<frames>]: end every later command of this connection that is still pending "
-		"after that many frames with an err, 0 for no limit, and answer with the limit",
+	.help = "timeout [<seconds>]: end every later command of this connection that is still pending "
+		"that many seconds after it began, as wait counts them, with an err; 0 for no limit; and "
+		"answer with the limit",
 	.run = rc_timeout,
 );
 

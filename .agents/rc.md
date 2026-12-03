@@ -35,8 +35,8 @@
 - A command is a registration (`BGAME_RC_COMMAND`), found by name on every step, so one
   that is polled lives through a reload with nothing to do. `.run` has three answers:
   `OK` or `ERR` at once; `PENDING`, to be called again on the next update
-  (`bgame_rc_frame` counts them, `bgame_rc_state` is zeroed bytes that last for the
-  call); or a coroutine spawned on the call's own slot with `bgame_rc_spawn`, resumed
+  (the render clock of `bgame_rc_clock` counts them, `bgame_rc_state` is zeroed bytes
+  that last for the call); or a coroutine spawned on the call's own slot with `bgame_rc_spawn`, resumed
   from then on instead of `.run`, the first time in the same update. `bgame_rc_spawn` is
   a statement, since `bco_spawn` is one, so `return BGAME_RC_PENDING` follows it. A
   coroutine reports through `bgame_rc_ok` / `bgame_rc_err` and returns nothing, because
@@ -123,16 +123,22 @@
 - Checked in a driver with scenes that record their hooks and a command that stalls the
   loop so that two connections' lines meet in one update, and in the game, a real reload
   included.
-- A connection can limit its commands with `timeout`: a command still pending after that
-  many frames is cancelled as a closed connection cancels it, cleanup section and all.
+- A connection can limit its commands with `timeout`: a command still pending that
+  many seconds after it began is cancelled as a closed connection cancels it, cleanup
+  section and all. A limit is in seconds and nothing else, by the user's word: a game
+  may have no fixed timestep or another rate of it, so a count of updates or renders is
+  no length of time from one game to the next, and a count of updates never runs out in
+  an app that does not step. It took a unit like `wait` for a while, and nothing had a
+  use for a limit in the other two.
   The limit is the connection's, not a command's and not the channel's: a script sets it
   once, a second connection waits as long as it likes, and no command carries a limit of
   its own for the case that it never ends (the input commands keep theirs, which is
   shorter and names the key that was not seen). There is none until one is set, so a
-  long `wait` is what it was; once set nothing is exempt, a `wait` longer than the limit
-  included. It is counted in frames like every other number here: a limit can only fire
-  in an update, so a clock would add nothing while the game runs, and one in seconds
-  would end every pending command of a game held in a debugger the moment it went on. It
+  long wait is what it was; once set nothing is exempt, a wait longer than the limit
+  included. A limit can only fire in an update of the channel, so it ends a command no
+  sooner than asked and later by up to a render. It was a count of frames at first, a
+  limit in seconds ending every pending command of a game held in a debugger the moment
+  it went on; the seconds clock's cap on one render is what answers that. It
   also lets go of a reload that a coroutine parked at a plain yield holds back. The
   limit is in the channel's state, so it lives through a reload, and is zeroed when the
   connection closes, since the next one takes the slot. Checked in the driver and in the
@@ -260,19 +266,71 @@
   could not do. A chord presses each key once the one before reads down, in order, and
   releases them together: with the modifier and the key down in the same pump the game's
   mode on the held modifier never saw the key, as no hand would do it. A wait gives up
-  after `BGAME_RC_INPUT_ACK_FRAMES` frames with an `err` that names the key, and what
-  was pressed is released: a key something else let go of first, or one CF maps back to
-  another key, would otherwise hold the connection for good. `hold` and `release` answer
-  at once and wait for nothing, so those two sent back to back can still cancel out.
+  after `BGAME_RC_INPUT_ACK_SECONDS` with an `err` that names the
+  key, and what was pressed is released: a key something else let go of first, or one CF
+  maps back to another key, would otherwise hold the connection for good. `hold` and
+  `release` wait the same way, by the user's word: `hold` answers once every key reads
+  down and `release` once every key it let go of reads up, so what a script sends next
+  is in a later pump with no wait of its own between them. They answered at once at
+  first, and a `hold` and a tap, or a `hold` and its `release`, could meet in one pump.
+  A `hold` that gives up, or is cancelled before the app saw it, lets go of what it
+  pressed. A `release` of every held key finds CF's keys through the names, the way
+  back from a scancode being CF's own.
   What a command pressed is remembered across a reload, so a hold is not pressed twice,
   a tap of a held key leaves it down, and one command lets go of everything a dead
   client left held; rc has no notice of a closed connection for a command that has ended
   and was not given one for this.
+- The channel has three clocks and everything that counts names one, by the user's
+  word (`bgame_rc_clock_t`): updates, one for each step CF ran (`rc_count_updates`), of
+  which a render holds none, one or several under a fixed timestep; renders, one for
+  each update of the channel; and seconds. CF pumps the events in a step, so updates are
+  the clock of everything the app reads, renders that of what it draws, the UI's tree
+  included, and seconds that of anything that takes time, since neither count is a
+  length of time across games. Seconds are real ones added up a render at a time, and a
+  render adds no more than `RC_UPDATE_SECONDS_MAX`: a game that stood still, in a
+  debugger or stopped by a signal, has lost that much and not the whole stall, so a
+  wait or a limit in seconds comes no sooner than asked and never all at once when the
+  game goes on. A call reads a clock since it began (`bgame_rc_clock`), as a `double`
+  for all three, and never counts an update that ran before it. `wait` takes an
+  amount and the unit (`updates`, `renders`, `seconds`), and there is no wait without
+  one, so that no script means the wrong clock; `timeout` takes seconds. Nothing in C
+  reads the other two clocks: they are a script's counts, of pumps to let pass and of
+  frames to let the app draw, not lengths of time. The input commands' waits for
+  the app, the gamepad's and `ui_click`'s among them, give up in seconds, by the
+  user's word. They counted updates at first, as what they wait on changes in a pump,
+  but the count only ever meant a length of time: it never ran out in an app that does
+  not step, which then held the connection with no limit set, and was some tens of
+  milliseconds without a fixed timestep at a high rate, too short for an element's
+  transition or a gamepad that attaches. The limit has to stay above two of the seconds
+  clock's caps on a render: an edge takes two renders to be seen, and under two caps a
+  game that stood still could give up before them.
+  There was one count of renders at first: on a compositor that did not throttle, at
+  some thousand frames a second, the eight frames a script waited between a `hold` and
+  a tap were a quarter of a step, the modifier and the key met in one pump, the game's
+  mode on the modifier found the key already down and took no press, and it read as a
+  game that refused the input; the frames an input command gave the app were a few
+  steps. A 75 or 144 Hz monitor differs from the step the same way. Tried on the way
+  and not kept: a count of the renders in which the app had updated, which is neither
+  clock; two accessors and two wait commands, one a clock, where the clock is now an
+  argument and a unit; a limit that could not be in seconds. The limit is answered as a
+  whole number or to bfmt's default digits (`rc_format_seconds`): more digits print the
+  error of its float conversion, 0.83 as 0.829999999329448. Checked in the game, each
+  clock against the wall clock in a wait, a wait and a limit in seconds
+  over a game stopped by a signal for longer than them, and the keyboard, gamepad and
+  UI commands' waits by scripts; and in an app that only updates the channel, with no
+  CF loop, where the update clock stands still and the other two serve. Not tried: a
+  display far from the step's rate since the split, and CF without a fixed timestep,
+  where an update is a render that stepped.
+- An edge of an input costs two renders, not one: CF runs on SDL's main callbacks, so
+  an event pushed in one iteration reaches CF's queue before the next and is pumped
+  there, and the channel sees it the iteration after. A script that counted one render
+  an edge was right before that and is the kind of count the waits on CF's state
+  replace.
 - An input lands when the app is ready for it, like a person's: the game keeps a press
   for a short time only, and a tap sent while it still played a turn or started a run
   was dropped. A wait on the game being idle is the remedy, and it is the game's to
   write, as a command of the scene that reads the input, since only that scene knows
-  when it does; the game has one. A wait of some frames is the stopgap for an app
+  when it does; the game has one. A `wait` of some updates is the stopgap for an app
   without it.
 - Why the waits: a tap first released a frame after its press, and a frame apart is not
   a pump apart. CF pumps the events and updates the bindings in its update callback,
@@ -370,14 +428,22 @@
   `CF_JOYPAD_AXIS_DEFS`, and CF's numbers are SDL's, since it passes the event's number
   through: no map back as the keys need. A tap has the waits of a key tap for the same
   reason, a pad's state being overwritten within a pump, and the same release in its
-  cleanup; a hold is not pressed twice and a tap of a held button leaves it down. An
+  cleanup; a hold is not pressed twice and a tap of a held button leaves it down.
+  `gamepad_hold` and `gamepad_release` wait as the keyboard's do, by the user's word,
+  having answered at once at first: a hold until every button reads down, letting go of
+  what it pressed when it gives up or is cancelled, and a release until what it let go
+  of reads up. A release of everything also puts every axis back and waits for CF to
+  read them at 0, as a line that sets an axis does. An
   axis is a level: it stays until set again, and a line sets several at once, because a
   stick is two axes and a frame between them is a direction nobody asked for, which a
   radial reads as a selection. The command answers once CF reads the values, so two
   lines are a trigger's press and release in two pumps.
 - Checked in the game with `gamepad.py` of the game's scratch checks, in a headless
   compositor and again on the sandbox's display, a real reload and a `quit` with pads
-  plugged in included. Not tried: a real pad beside a virtual one (the sandbox has no
+  plugged in included. A press sent straight behind another did nothing in the game,
+  from a pad as from the keyboard, as a tap or as a hold: the game takes no second press
+  while it plays the first, which is the game's and a wait for it to be idle between the
+  two answers. Not tried: a real pad beside a virtual one (the sandbox has no
   input devices), a ninth pad, any platform but Linux.
 - The screenshot is a third unit of the kind, `src/rc/screenshot.c`: a readback of the
   app canvas, started in the frame of the command. `bgame_rc_update` runs before the
@@ -407,9 +473,8 @@
   allocates through functions of the module, which made a reload wait for the end.
   The unit runs before the connections, so a recording holds the frames finished from
   the one of `video_start` to the one before `video_end`, the canvas there being the
-  last finished frame, as for the screenshot. A frame of the game is a frame of the
-  video, since frames are what the channel counts in everywhere else (`wait`,
-  `timeout`); the rate is only what the file plays at. No frame is dropped: a write to
+  last finished frame, as for the screenshot. A render of the game is a frame of the
+  video; the rate is only what the file plays at. No frame is dropped: a write to
   the child's pipe does not block, so the unit retries until the frame is in, and the
   game waits for an encoder slower than it. At 800 by 600 it did not have to: 120 frames
   took the same time with a recording as without.
@@ -478,8 +543,8 @@
   visible box, scaled by the window's size over the root's box, and presses only once
   the library says a press would land, which `rc_ui_aim` asks. That one answer covers a
   fade, an element under another, a leaving modal, a disabled target and a pointer dear
-  imgui holds. It gives up after `BGAME_RC_INPUT_ACK_FRAMES` frames like the other
-  inputs. The pointer is moved again only when it has left the box, so a gliding element
+  imgui holds. It gives up after `BGAME_RC_INPUT_ACK_SECONDS` like
+  the other inputs. The pointer is moved again only when it has left the box, so a gliding element
   is followed without a motion every frame. The click on a container is a click at its
   middle, which may be a child's. The aim is the UI unit's, polled with its own state,
   and when it lands the call is handed to the input unit, which spawns `click`'s

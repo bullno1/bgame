@@ -26,6 +26,12 @@ typedef enum {
 	BGAME_RC_JSON,
 } bgame_rc_output_t;
 
+typedef enum {
+	BGAME_RC_CLOCK_UPDATE,
+	BGAME_RC_CLOCK_RENDER,
+	BGAME_RC_CLOCK_SECONDS,
+} bgame_rc_clock_t;
+
 typedef struct bgame_rc_call_s bgame_rc_call_t;
 
 typedef struct bgame_rc_command_s {
@@ -106,8 +112,8 @@ bgame_rc_after_reload(void);
 const char*
 bgame_rc_args(const bgame_rc_call_t* call);
 
-int
-bgame_rc_frame(const bgame_rc_call_t* call);
+double
+bgame_rc_clock(const bgame_rc_call_t* call, bgame_rc_clock_t clock);
 
 void*
 bgame_rc_state(bgame_rc_call_t* call, size_t size);

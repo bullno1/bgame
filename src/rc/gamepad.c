@@ -51,6 +51,12 @@ typedef struct {
 	int player;
 } rc_gamepad_plug_t;
 
+typedef struct {
+	int pad;
+	uint32_t buttons;
+	rc_gamepad_axes_t axes;
+} rc_gamepad_released_t;
+
 #define CF_ENUM(K, V) { #K, CF_##K },
 static const bgame_rc_input_name_t rc_gamepad_button_names[] = { CF_JOYPAD_BUTTON_DEFS };
 static const bgame_rc_input_name_t rc_gamepad_axis_names[] = { CF_JOYPAD_AXIS_DEFS };
@@ -201,15 +207,15 @@ rc_gamepad_plug_of(bgame_rc_call_t* call) {
 
 bco_static(void, rc_gamepad_wait_plugged, bgame_rc_call_t* call) {
 	bco_vars(
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(TAKEN)
 	bco_begin
 
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(TAKEN) bco_wait_until(
 		rc_gamepad_player(rc_gamepad_plug_of(bco_arg(call))->pad) >= 0
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (rc_gamepad_player(rc_gamepad_plug_of(bco_arg(call))->pad) >= 0) {
 		bgame_rc_ok(bco_arg(call), rc_gamepad_player(rc_gamepad_plug_of(bco_arg(call))->pad));
@@ -245,15 +251,15 @@ BGAME_RC_COMMAND(gamepad_plug,
 
 bco_static(void, rc_gamepad_wait_unplugged, bgame_rc_call_t* call) {
 	bco_vars(
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(GONE)
 	bco_begin
 
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(GONE) bco_wait_until(
 		!rc_gamepad_lingers(rc_gamepad_plug_of(bco_arg(call))->player)
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (rc_gamepad_lingers(rc_gamepad_plug_of(bco_arg(call))->player)) {
 		bgame_rc_err(bco_arg(call), "the app never let go of the gamepad");
@@ -360,17 +366,17 @@ rc_gamepad_chord_released(const rc_gamepad_chord_t* chord) {
 bco_static(void, rc_gamepad_tap, bgame_rc_call_t* call) {
 	bco_vars(
 		int next;
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(DOWN, UP)
 	bco_begin
 
 	for (bco_var(next) = 0; bco_var(next) < rc_gamepad_chord_of(bco_arg(call))->count; ++bco_var(next)) {
 		rc_gamepad_press(rc_gamepad_chord_of(bco_arg(call)), bco_var(next));
-		bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+		bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 		bco_at(DOWN) bco_wait_until(
 			rc_gamepad_button_down(rc_gamepad_chord_of(bco_arg(call)), bco_var(next))
-			|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+			|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 		);
 		if (!rc_gamepad_button_down(rc_gamepad_chord_of(bco_arg(call)), bco_var(next))) {
 			bgame_rc_err(
@@ -384,10 +390,10 @@ bco_static(void, rc_gamepad_tap, bgame_rc_call_t* call) {
 	}
 
 	rc_gamepad_release_chord(rc_gamepad_chord_of(bco_arg(call)), true);
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(UP) bco_wait_until(
 		rc_gamepad_chord_released(rc_gamepad_chord_of(bco_arg(call)))
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (!rc_gamepad_chord_released(rc_gamepad_chord_of(bco_arg(call)))) {
 		bgame_rc_err(bco_arg(call), "the app never saw the buttons released");
@@ -416,48 +422,64 @@ BGAME_RC_COMMAND(gamepad_button,
 	.run = rc_gamepad_button,
 );
 
+static int
+rc_gamepad_first_up(const rc_gamepad_chord_t* chord) {
+	for (int i = 0; i < chord->count; ++i) {
+		if (!rc_gamepad_button_down(chord, i)) { return i; }
+	}
+
+	return chord->count;
+}
+
+bco_static(void, rc_gamepad_hold_buttons, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+		bool held;
+	)
+	bco_yield_points(DOWN)
+	bco_begin
+
+	for (int i = 0; i < rc_gamepad_chord_of(bco_arg(call))->count; ++i) {
+		rc_gamepad_press(rc_gamepad_chord_of(bco_arg(call)), i);
+	}
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(DOWN) bco_wait_until(
+		rc_gamepad_first_up(rc_gamepad_chord_of(bco_arg(call))) == rc_gamepad_chord_of(bco_arg(call))->count
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	bco_var(held) =
+		rc_gamepad_first_up(rc_gamepad_chord_of(bco_arg(call))) == rc_gamepad_chord_of(bco_arg(call))->count;
+	if (!bco_var(held)) {
+		bgame_rc_err(
+			bco_arg(call),
+			"the app never saw ",
+			rc_gamepad_button_name(
+				rc_gamepad_chord_of(bco_arg(call))->buttons[rc_gamepad_first_up(rc_gamepad_chord_of(bco_arg(call)))]
+			),
+			" down"
+		);
+	}
+
+	bco_end
+
+	if (!bco_var(held)) { rc_gamepad_release_chord(rc_gamepad_chord_of(bco_arg(call)), true); }
+}
+
 static bgame_rc_status_t
 rc_gamepad_hold(bgame_rc_call_t* call) {
-	rc_gamepad_chord_t* chord = rc_gamepad_chord_of(call);
-	if (!rc_gamepad_parse_chord(call, "gamepad_hold <button>[+<button>...]", chord)) { return BGAME_RC_ERR; }
+	if (!rc_gamepad_parse_chord(call, "gamepad_hold <button>[+<button>...]", rc_gamepad_chord_of(call))) {
+		return BGAME_RC_ERR;
+	}
 
-	for (int i = 0; i < chord->count; ++i) { rc_gamepad_press(chord, i); }
-	return BGAME_RC_OK;
+	bgame_rc_spawn(call, rc_gamepad_hold_buttons);
+	return BGAME_RC_PENDING;
 }
 
 BGAME_RC_COMMAND(gamepad_hold,
 	.help = "gamepad_hold <button>[+<button>...]: press the buttons of the selected gamepad, all on "
-		"this frame, and keep them down until a gamepad_release",
+		"this frame, keep them down until a gamepad_release and answer once the app has seen them "
+		"down",
 	.run = rc_gamepad_hold,
-);
-
-static bgame_rc_status_t
-rc_gamepad_release(bgame_rc_call_t* call) {
-	rc_gamepad_chord_t* chord = rc_gamepad_chord_of(call);
-	if (bgame_rc_args(call)[0] == '\0') {
-		if (!rc_gamepad_selected(call, &chord->pad)) { return BGAME_RC_ERR; }
-
-		for (int button = CF_JOYPAD_BUTTON_COUNT - 1; button >= 0; --button) {
-			if (rc_gamepad_held(chord->pad, button)) { rc_gamepad_push_button(chord->pad, button, false); }
-		}
-		for (int axis = 0; axis < CF_JOYPAD_AXIS_COUNT; ++axis) {
-			rc_gamepad_push_axis(chord->pad, axis, 0);
-		}
-		return BGAME_RC_OK;
-	}
-
-	if (!rc_gamepad_parse_chord(call, "gamepad_release [<button>[+<button>...]]", chord)) {
-		return BGAME_RC_ERR;
-	}
-
-	rc_gamepad_release_chord(chord, false);
-	return BGAME_RC_OK;
-}
-
-BGAME_RC_COMMAND(gamepad_release,
-	.help = "gamepad_release [<button>[+<button>...]]: release held buttons of the selected gamepad; "
-		"without an argument every held button, and every axis goes back to 0",
-	.run = rc_gamepad_release,
 );
 
 static rc_gamepad_axes_t*
@@ -476,17 +498,114 @@ rc_gamepad_unread_axis(const rc_gamepad_axes_t* axes) {
 	return -1;
 }
 
+static rc_gamepad_released_t*
+rc_gamepad_released_of(bgame_rc_call_t* call) {
+	return bgame_rc_state(call, sizeof(rc_gamepad_released_t));
+}
+
+static int
+rc_gamepad_first_down(const rc_gamepad_released_t* released) {
+	int player = rc_gamepad_player(released->pad);
+	if (player < 0) { return CF_JOYPAD_BUTTON_COUNT; }
+
+	for (int button = 0; button < CF_JOYPAD_BUTTON_COUNT; ++button) {
+		bool in_set = (released->buttons >> button & 1) != 0;
+		if (in_set && cf_joypad_button_down(player, (CF_JoypadButton)button)) { return button; }
+	}
+
+	return CF_JOYPAD_BUTTON_COUNT;
+}
+
+bco_static(void, rc_gamepad_await_release, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+	)
+	bco_yield_points(UP)
+	bco_begin
+
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(UP) bco_wait_until(
+		(
+			rc_gamepad_first_down(rc_gamepad_released_of(bco_arg(call))) == CF_JOYPAD_BUTTON_COUNT
+			&& rc_gamepad_unread_axis(&rc_gamepad_released_of(bco_arg(call))->axes) < 0
+		)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	if (rc_gamepad_first_down(rc_gamepad_released_of(bco_arg(call))) != CF_JOYPAD_BUTTON_COUNT) {
+		bgame_rc_err(
+			bco_arg(call),
+			"the app never saw ",
+			rc_gamepad_button_name(rc_gamepad_first_down(rc_gamepad_released_of(bco_arg(call)))),
+			" released"
+		);
+	} else if (rc_gamepad_unread_axis(&rc_gamepad_released_of(bco_arg(call))->axes) >= 0) {
+		bgame_rc_err(
+			bco_arg(call),
+			"the app never read ",
+			rc_gamepad_axis_name(
+				rc_gamepad_released_of(bco_arg(call))->axes.axes[
+					rc_gamepad_unread_axis(&rc_gamepad_released_of(bco_arg(call))->axes)
+				]
+			),
+			" back at 0"
+		);
+	}
+
+	bco_end
+}
+
+static bgame_rc_status_t
+rc_gamepad_release(bgame_rc_call_t* call) {
+	rc_gamepad_released_t* released = rc_gamepad_released_of(call);
+	if (bgame_rc_args(call)[0] == '\0') {
+		if (!rc_gamepad_selected(call, &released->pad)) { return BGAME_RC_ERR; }
+
+		released->buttons = rc_gamepads.pads[released->pad].buttons;
+		for (int button = CF_JOYPAD_BUTTON_COUNT - 1; button >= 0; --button) {
+			if (rc_gamepad_held(released->pad, button)) { rc_gamepad_push_button(released->pad, button, false); }
+		}
+
+		released->axes.pad = released->pad;
+		released->axes.count = CF_JOYPAD_AXIS_COUNT;
+		for (int axis = 0; axis < CF_JOYPAD_AXIS_COUNT; ++axis) {
+			released->axes.axes[axis] = axis;
+			rc_gamepad_push_axis(released->pad, axis, 0);
+		}
+	} else {
+		rc_gamepad_chord_t chord = { 0 };
+		if (!rc_gamepad_parse_chord(call, "gamepad_release [<button>[+<button>...]]", &chord)) {
+			return BGAME_RC_ERR;
+		}
+
+		released->pad = chord.pad;
+		for (int i = 0; i < chord.count; ++i) {
+			if (rc_gamepad_held(chord.pad, chord.buttons[i])) { released->buttons |= UINT32_C(1) << chord.buttons[i]; }
+		}
+		rc_gamepad_release_chord(&chord, false);
+	}
+
+	bgame_rc_spawn(call, rc_gamepad_await_release);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(gamepad_release,
+	.help = "gamepad_release [<button>[+<button>...]]: release held buttons of the selected gamepad and "
+		"answer once the app has seen them up; without an argument every held button, and every "
+		"axis goes back to 0, which the app has read by the answer",
+	.run = rc_gamepad_release,
+);
+
 bco_static(void, rc_gamepad_wait_axes, bgame_rc_call_t* call) {
 	bco_vars(
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(READ)
 	bco_begin
 
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(READ) bco_wait_until(
 		rc_gamepad_unread_axis(rc_gamepad_axes_of(bco_arg(call))) < 0
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (rc_gamepad_unread_axis(rc_gamepad_axes_of(bco_arg(call))) >= 0) {
 		bgame_rc_err(

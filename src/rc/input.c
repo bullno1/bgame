@@ -23,6 +23,10 @@ typedef struct {
 } rc_chord_t;
 
 typedef struct {
+	uint64_t bits[CF_KEY_COUNT / 64];
+} rc_key_set_t;
+
+typedef struct {
 	Uint8 button;
 	int cf_button;
 	bool pressed;
@@ -416,17 +420,17 @@ rc_key_name(int key) {
 bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
 	bco_vars(
 		int next;
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(DOWN, UP)
 	bco_begin
 
 	for (bco_var(next) = 0; bco_var(next) < rc_chord_of(bco_arg(call))->count; ++bco_var(next)) {
 		rc_press_key(rc_chord_of(bco_arg(call)), bco_var(next));
-		bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+		bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 		bco_at(DOWN) bco_wait_until(
 			rc_chord_key_down(rc_chord_of(bco_arg(call)), bco_var(next))
-			|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+			|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 		);
 		if (!rc_chord_key_down(rc_chord_of(bco_arg(call)), bco_var(next))) {
 			bgame_rc_err(
@@ -440,10 +444,10 @@ bco_static(void, rc_tap_keys, bgame_rc_call_t* call) {
 	}
 
 	rc_release_chord(rc_chord_of(bco_arg(call)), true);
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(UP) bco_wait_until(
 		rc_chord_released(rc_chord_of(bco_arg(call)))
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (!rc_chord_released(rc_chord_of(bco_arg(call)))) {
 		bgame_rc_err(bco_arg(call), "the app never saw the keys released");
@@ -469,38 +473,135 @@ BGAME_RC_COMMAND(key,
 	.run = rc_key,
 );
 
+static int
+rc_chord_first_up(const rc_chord_t* chord) {
+	for (int i = 0; i < chord->count; ++i) {
+		if (!rc_chord_key_down(chord, i)) { return i; }
+	}
+
+	return chord->count;
+}
+
+bco_static(void, rc_hold_keys, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+		bool held;
+	)
+	bco_yield_points(DOWN)
+	bco_begin
+
+	for (int i = 0; i < rc_chord_of(bco_arg(call))->count; ++i) {
+		rc_press_key(rc_chord_of(bco_arg(call)), i);
+	}
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(DOWN) bco_wait_until(
+		rc_chord_first_up(rc_chord_of(bco_arg(call))) == rc_chord_of(bco_arg(call))->count
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	bco_var(held) = rc_chord_first_up(rc_chord_of(bco_arg(call))) == rc_chord_of(bco_arg(call))->count;
+	if (!bco_var(held)) {
+		bgame_rc_err(
+			bco_arg(call),
+			"the app never saw ",
+			rc_key_name(rc_chord_of(bco_arg(call))->cf_keys[rc_chord_first_up(rc_chord_of(bco_arg(call)))]),
+			" down"
+		);
+	}
+
+	bco_end
+
+	if (!bco_var(held)) { rc_release_chord(rc_chord_of(bco_arg(call)), true); }
+}
+
 static bgame_rc_status_t
 rc_hold(bgame_rc_call_t* call) {
-	rc_chord_t* chord = rc_chord_of(call);
-	if (!rc_parse_chord(call, "hold <key>[+<key>...]", chord)) { return BGAME_RC_ERR; }
+	if (!rc_parse_chord(call, "hold <key>[+<key>...]", rc_chord_of(call))) { return BGAME_RC_ERR; }
 
-	for (int i = 0; i < chord->count; ++i) { rc_press_key(chord, i); }
-	return BGAME_RC_OK;
+	bgame_rc_spawn(call, rc_hold_keys);
+	return BGAME_RC_PENDING;
 }
 
 BGAME_RC_COMMAND(hold,
-	.help = "hold <key>[+<key>...]: press the keys, all on this frame, and keep them down until a release",
+	.help = "hold <key>[+<key>...]: press the keys, all on this frame, keep them down until a release "
+		"and answer once the app has seen them down",
 	.run = rc_hold,
 );
 
+static rc_key_set_t*
+rc_key_set_of(bgame_rc_call_t* call) {
+	return bgame_rc_state(call, sizeof(rc_key_set_t));
+}
+
+static void
+rc_key_set_add(rc_key_set_t* set, int key) {
+	set->bits[key / 64] |= UINT64_C(1) << (key % 64);
+}
+
+static int
+rc_key_set_first_down(const rc_key_set_t* set) {
+	for (int key = 0; key < CF_KEY_COUNT; ++key) {
+		bool in_set = (set->bits[key / 64] >> (key % 64) & 1) != 0;
+		if (in_set && cf_key_down((CF_KeyButton)key)) { return key; }
+	}
+
+	return CF_KEY_COUNT;
+}
+
+bco_static(void, rc_await_release, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+	)
+	bco_yield_points(UP)
+	bco_begin
+
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(UP) bco_wait_until(
+		rc_key_set_first_down(rc_key_set_of(bco_arg(call))) == CF_KEY_COUNT
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	if (rc_key_set_first_down(rc_key_set_of(bco_arg(call))) != CF_KEY_COUNT) {
+		bgame_rc_err(
+			bco_arg(call),
+			"the app never saw ",
+			rc_key_name(rc_key_set_first_down(rc_key_set_of(bco_arg(call)))),
+			" released"
+		);
+	}
+
+	bco_end
+}
+
 static bgame_rc_status_t
 rc_release(bgame_rc_call_t* call) {
+	rc_key_set_t* released = rc_key_set_of(call);
 	if (bgame_rc_args(call)[0] == '\0') {
+		for (size_t i = 0; i < sizeof(rc_key_names) / sizeof(rc_key_names[0]); ++i) {
+			int key = rc_key_names[i].value;
+			if (key <= CF_KEY_UNKNOWN || key >= CF_KEY_ANY) { continue; }
+
+			SDL_Scancode scancode = SDL_GetScancodeFromKey(rc_sdl_key(key), NULL);
+			if (rc_input.keys[scancode]) { rc_key_set_add(released, key); }
+		}
 		for (int scancode = SDL_SCANCODE_COUNT - 1; scancode > 0; --scancode) {
 			if (rc_input.keys[scancode]) { rc_push_key((SDL_Scancode)scancode, SDL_KMOD_NONE, false); }
 		}
-		return BGAME_RC_OK;
+	} else {
+		rc_chord_t chord = { 0 };
+		if (!rc_parse_chord(call, "release [<key>[+<key>...]]", &chord)) { return BGAME_RC_ERR; }
+
+		for (int i = 0; i < chord.count; ++i) {
+			if (rc_input.keys[chord.keys[i]]) { rc_key_set_add(released, chord.cf_keys[i]); }
+		}
+		rc_release_chord(&chord, false);
 	}
 
-	rc_chord_t* chord = rc_chord_of(call);
-	if (!rc_parse_chord(call, "release [<key>[+<key>...]]", chord)) { return BGAME_RC_ERR; }
-
-	rc_release_chord(chord, false);
-	return BGAME_RC_OK;
+	bgame_rc_spawn(call, rc_await_release);
+	return BGAME_RC_PENDING;
 }
 
 BGAME_RC_COMMAND(release,
-	.help = "release [<key>[+<key>...]]: release held keys, every held key without an argument",
+	.help = "release [<key>[+<key>...]]: release held keys, every held key without an argument, and "
+		"answer once the app has seen them up",
 	.run = rc_release,
 );
 
@@ -540,7 +641,7 @@ rc_push_text(const char* text) {
 
 bco_static(void, rc_type_text, bgame_rc_call_t* call) {
 	bco_vars(
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(TAKEN)
 	bco_begin
@@ -554,10 +655,10 @@ bco_static(void, rc_type_text, bgame_rc_call_t* call) {
 		);
 		bco_return();
 	}
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(TAKEN) bco_wait_until(
 		!rc_text_queued(bgame_rc_args(bco_arg(call)), false)
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (rc_text_queued(bgame_rc_args(bco_arg(call)), false)) {
 		bgame_rc_err(bco_arg(call), "the app never took the text");
@@ -633,17 +734,17 @@ rc_click_down(const rc_click_t* click) {
 
 bco_static(void, rc_click_button, bgame_rc_call_t* call) {
 	bco_vars(
-		int deadline;
+		double deadline;
 	)
 	bco_yield_points(DOWN, UP)
 	bco_begin
 
 	rc_push_button(rc_click_of(bco_arg(call))->button, true);
 	rc_click_of(bco_arg(call))->pressed = true;
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(DOWN) bco_wait_until(
 		rc_click_down(rc_click_of(bco_arg(call)))
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (!rc_click_down(rc_click_of(bco_arg(call)))) {
 		bgame_rc_err(bco_arg(call), "the app never saw the button down");
@@ -652,10 +753,10 @@ bco_static(void, rc_click_button, bgame_rc_call_t* call) {
 
 	rc_push_button(rc_click_of(bco_arg(call))->button, false);
 	rc_click_of(bco_arg(call))->pressed = false;
-	bco_var(deadline) = bgame_rc_frame(bco_arg(call)) + BGAME_RC_INPUT_ACK_FRAMES;
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
 	bco_at(UP) bco_wait_until(
 		!rc_click_down(rc_click_of(bco_arg(call)))
-		|| bgame_rc_frame(bco_arg(call)) >= bco_var(deadline)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
 	);
 	if (rc_click_down(rc_click_of(bco_arg(call)))) {
 		bgame_rc_err(bco_arg(call), "the app never saw the button released");

@@ -327,7 +327,7 @@ rc_ui_click(bgame_rc_call_t* call) {
 
 	rc_ui_aim_t* aim = bgame_rc_state(call, sizeof(rc_ui_aim_t));
 	if (rc_ui_aim(aim, tree, node)) { return bgame_rc_input_click(call, CF_MOUSE_BUTTON_LEFT); }
-	if (bgame_rc_frame(call) < BGAME_RC_INPUT_ACK_FRAMES) { return BGAME_RC_PENDING; }
+	if (bgame_rc_clock(call, BGAME_RC_CLOCK_SECONDS) < BGAME_RC_INPUT_ACK_SECONDS) { return BGAME_RC_PENDING; }
 
 	int num_over;
 	const bgame_ui_id_t* over = bgame_ui_over(&num_over);
