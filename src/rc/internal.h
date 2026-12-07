@@ -24,6 +24,12 @@ typedef enum {
 #	define BGAME_RC_SUPPORTED 0
 #endif
 
+#if defined(__EMSCRIPTEN__)
+#	define BGAME_RC_VIDEO_SUPPORTED 0
+#else
+#	define BGAME_RC_VIDEO_SUPPORTED 1
+#endif
+
 void
 bgame_rc_cancel_scene_calls(const struct bgame_scene_s* scene, const char* reason);
 
@@ -33,11 +39,25 @@ bgame_rc_gamepad_selection(struct bgame_rc_call_s* call);
 void
 bgame_rc_gamepad_stop(void);
 
+#if BGAME_RC_VIDEO_SUPPORTED
+
 void
 bgame_rc_video_update(void);
 
 void
 bgame_rc_video_stop(void);
+
+#else
+
+static inline void
+bgame_rc_video_update(void) {
+}
+
+static inline void
+bgame_rc_video_stop(void) {
+}
+
+#endif
 
 #if BGAME_RC_SUPPORTED
 

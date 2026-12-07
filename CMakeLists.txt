@@ -47,9 +47,12 @@ set(SOURCES
 	"src/rc/input.c"
 	"src/rc/gamepad.c"
 	"src/rc/screenshot.c"
-	"src/rc/video.c"
 	"src/rc/ui.c"
 )
+
+if(NOT EMSCRIPTEN)
+	list(APPEND SOURCES "src/rc/video.c")
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	list(APPEND SOURCES "src/rc/linux.c")

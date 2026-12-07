@@ -494,6 +494,9 @@
   `video_end`, anyone's, gets the answer. A stop of the channel also lets ffmpeg finish,
   so quitting in the middle leaves a file that plays. A reload needs nothing: the
   process is SDL's, in the host, and no thread runs the module's code.
+  A web build leaves the unit out (`BGAME_RC_VIDEO_SUPPORTED`): Emscripten's SDL3 has
+  no process API, so the unit does not link there, and a unit of bgame's is linked
+  whole into every app. Another unit that needs a child process gets the same.
   Checked in the game: the error answers, the frame counts against `ffprobe` in five
   formats, a recording across a reload, a connection closed during the end, a quit in
   the middle. Not tried: a resize, an ffmpeg that stops reading, a canvas that is not
