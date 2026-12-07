@@ -48,6 +48,7 @@ set(SOURCES
 	"src/rc/gamepad.c"
 	"src/rc/screenshot.c"
 	"src/rc/ui.c"
+	"src/rc/window.c"
 )
 
 if(NOT EMSCRIPTEN)

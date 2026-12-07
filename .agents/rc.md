@@ -501,6 +501,17 @@
   formats, a recording across a reload, a connection closed during the end, a quit in
   the middle. Not tried: a resize, an ffmpeg that stops reading, a canvas that is not
   four bytes a pixel, any platform but Linux.
+- The window's size is a command, `window_size`, a unit of its own on the public API
+  (`src/rc/window.c`). It came out of a check of a drawing that snaps to device pixels,
+  which had to be seen at more than one zoom of a game's UI: nothing outside the
+  process resizes a window on the sandbox's display, and until then every check of a
+  UI said that another zoom was not tried. It asks CF for the size and answers once
+  the window has it. The size is the window system's to give, so one that gives
+  another (a tiling compositor, a size past the output) is an `err` that says the size
+  the window has, after the limit the input commands give up by. The canvas and the
+  UI's tree follow in the frames after, so a screenshot or a dump behind it waits some
+  renders first. Checked in the game on the sandbox's display, three sizes and back.
+  Not tried: a headless compositor, a size that is refused, any platform but Linux.
 - The UI is dumped by a fourth unit, `src/rc/ui.c`, on the public inspect and focus
   calls alone, the ones the inspector draws from: nothing of it needs the app, since
   bgame's UI has one tree and reads it back without a frame. What a command sees between
