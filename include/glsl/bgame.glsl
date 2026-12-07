@@ -6,6 +6,7 @@
 #define BGAME_SHADER_STAGE_FRAGMENT 1
 #define BGAME_SHADER_STAGE_COMPUTE  2
 #define BGAME_SHADER_STAGE_DRAW     3
+#define BGAME_SHADER_STAGE_SHAPE    4
 
 // Varying(X): the interface between the vertex and the fragment stage at location X, `out`
 // in the former and `in` in the latter, so both can share one list of declarations:

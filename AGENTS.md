@@ -98,7 +98,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
 - `.agents/sound.md`: defining and posting sounds and buses, falloff and pan, voices and the
   listener, what a reload keeps, recording what a game plays in a session.
 - `.agents/shaders.md`: writing or including GLSL: `bgame-shaderc`, the shared varying and
-  uniform declarations, the shader language server, `glslangValidator`.
+  uniform declarations, a shader for CF's built-in 3D shapes, the shader language server,
+  `glslangValidator`.
 - `.agents/rc.md`: the remote control channel (`--rc`): the protocol, commands and adding
   one a check needs, a command of one scene, changing the scene and waiting for one, events and
   the log sent as one, injected keys, text and mouse, what of dear imgui it reaches, virtual

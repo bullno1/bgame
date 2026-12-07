@@ -5,6 +5,8 @@
 #include <blog.h>
 #include <bgame/chibihash64.h>
 #include <bgame/chibihash64-stream.h>
+#include <cute_draw3d.h>
+#include <string.h>
 
 #if BGAME_RELOADABLE
 
@@ -77,5 +79,32 @@ bgame_load_gfx_shader(CF_Shader* shader, CF_ShaderBytecode vertex, CF_ShaderByte
 
 #else
 	*shader = cf_make_shader_from_bytecode(vertex, fragment);
+#endif
+}
+
+void
+bgame_load_shape_shader(CF_Shader* shader, const char* source) {
+#if BGAME_RELOADABLE
+	bgame_init_shader_bytecode_cache();
+
+	uint64_t hash = chibihash64(source, strlen(source), 0);
+
+	uint64_t* cached_hash = bhash_get_value(&bgame_shader_bytecode_cache, *shader);
+	if (cached_hash != NULL) {
+		if (*cached_hash != hash) {
+			if (shader->id != 0) { cf_destroy_shader(*shader); }
+
+			bhash_remove(&bgame_shader_bytecode_cache, *shader);
+			*shader = cf_make_draw3d_shape_shader_from_source(source);
+			bhash_put(&bgame_shader_bytecode_cache, *shader, hash);
+		}
+	} else {
+		if (shader->id != 0) { cf_destroy_shader(*shader); }
+
+		*shader = cf_make_draw3d_shape_shader_from_source(source);
+		bhash_put(&bgame_shader_bytecode_cache, *shader, hash);
+	}
+#else
+	*shader = cf_make_draw3d_shape_shader_from_source(source);
 #endif
 }

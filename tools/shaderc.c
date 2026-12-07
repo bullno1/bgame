@@ -57,7 +57,34 @@ typedef enum
 	SHADER_TYPE_FRAGMENT,
 	SHADER_TYPE_COMPUTE,
 	SHADER_TYPE_DRAW,
+	SHADER_TYPE_SHAPE,
 } shader_type_t;
+
+static const char shape_check_fs[] =
+	"layout (location = 0) out vec4 result;\n"
+	"struct ShapeParams\n"
+	"{\n"
+	"\tvec3 world_pos;\n"
+	"\tvec3 eye;\n"
+	"\tvec3 normal;\n"
+	"\tfloat sdf;\n"
+	"\tfloat fade;\n"
+	"\tfloat kind;\n"
+	"\tvec4 attributes;\n"
+	"};\n"
+	"#include \"shader_stub.shd\"\n"
+	"void main()\n"
+	"{\n"
+	"\tShapeParams params;\n"
+	"\tparams.world_pos = vec3(0.0);\n"
+	"\tparams.eye = vec3(0.0);\n"
+	"\tparams.normal = vec3(0.0);\n"
+	"\tparams.sdf = 0.0;\n"
+	"\tparams.fade = 1.0;\n"
+	"\tparams.kind = 0.0;\n"
+	"\tparams.attributes = vec4(0.0);\n"
+	"\tresult = shader(vec4(1.0), params);\n"
+	"}\n";
 
 // The content comes from the arena: nobody frees it, it goes away with everything else.
 static char* read_file(barena_t* arena, const char* path, size_t* size_out)
@@ -470,6 +497,64 @@ static bool write_standalone_header_file(
 	return fclose(file) == 0;
 }
 
+static void strip_line_markers(char* source)
+{
+	char* out = source;
+	bool was_blank = true;
+	for (const char* line = source; *line != '\0';) {
+		const char* end = strchr(line, '\n');
+		size_t len = end != NULL ? (size_t)(end - line) + 1 : strlen(line);
+
+		bool is_marker = strncmp(line, "#l ", 3) == 0;
+		bool is_blank = strspn(line, " \t\r\n") >= len;
+		if (!is_marker && !(is_blank && was_blank)) {
+			memmove(out, line, len);
+			out += len;
+			was_blank = is_blank;
+		}
+
+		line += len;
+	}
+	*out = '\0';
+}
+
+static bool write_source_header_file(
+	const char* path,
+	const char* source,
+	const char* var_name
+)
+{
+	errno = 0;
+	FILE* file = fopen(path, "wb");
+	if (file == NULL) {
+		return false;
+	}
+
+	fprintf(file, "#pragma once\n\n");
+	fprintf(file, "static const char %s[%zu] =\n\"", var_name, strlen(source) + 1);
+	for (const char* ch = source; *ch != '\0'; ++ch) {
+		if (*ch == '\n') {
+			fprintf(file, "\\n\"\n\"");
+		} else if (*ch == '"' || *ch == '\\') {
+			fprintf(file, "\\%c", *ch);
+		} else {
+			fputc(*ch, file);
+		}
+	}
+	fprintf(file, "\";\n");
+
+	if (ferror(file) != 0) {
+		fclose(file);
+		return false;
+	}
+	if (fflush(file) != 0) {
+		fclose(file);
+		return false;
+	}
+
+	return fclose(file) == 0;
+}
+
 static bool write_bytecode_file(
 	const char* path,
 	CF_ShaderCompilerResult compile_result
@@ -710,6 +795,8 @@ static const char* parse_type(void* userdata, const char* value)
 		*type = SHADER_TYPE_COMPUTE;
 	} else if (strcmp(value, "draw") == 0) {
 		*type = SHADER_TYPE_DRAW;
+	} else if (strcmp(value, "shape") == 0) {
+		*type = SHADER_TYPE_SHAPE;
 	} else {
 		return "Invalid shader type";
 	}
@@ -753,7 +840,9 @@ int main(int argc, const char* argv[])
 				"* draw: Draw shader for `cf_make_draw_shader_from_bytecode`.\n"
 				"* vertex: Standalone vertex shader for `cf_make_shader_from_bytecode`.\n"
 				"* fragment: Standalone fragment shader for `cf_make_shader_from_bytecode`.\n"
-				"* compute: Standalone compute shader.",
+				"* compute: Standalone compute shader.\n"
+				"* shape: 3D shape shader for `cf_make_draw3d_shape_shader_from_source`.\n"
+				"  The output is a preprocessed source with include resolved.",
 			.value_name = "type",
 			.parser = { &type, parse_type },
 		},
@@ -1041,6 +1130,56 @@ int main(int argc, const char* argv[])
 		cute_shader_free_result(draw_shader_result);
 		cute_shader_free_result(draw_gles_result);
 		cute_shader_free_result(blit_shader_result);
+		if (!wrote_ok) goto end;
+	} else if (type == SHADER_TYPE_SHAPE) {
+		CF_ShaderCompilerFile stub = {
+			.name = "shader_stub.shd",
+			.content = input_content,
+		};
+		barray_push(builtin_includes, stub, NULL);
+
+		CF_ShaderCompilerConfig config = {
+			.num_builtin_defines = (int)barray_len(user_defines.defines),
+			.builtin_defines = user_defines.defines,
+
+			.num_builtin_includes = (int)barray_len(builtin_includes),
+			.builtin_includes = builtin_includes,
+
+			.num_include_dirs = (int)barray_len(include_dirs),
+			.include_dirs = include_dirs,
+
+			.automatic_include_guard = true,
+			.skip_glsl300 = nogles,
+			.skip_wgsl = nowgsl,
+
+			.vfs = &vfs,
+		};
+
+		CF_ShaderCompilerResult check_result = cute_shader_compile(
+			shape_check_fs,
+			CUTE_SHADER_STAGE_FRAGMENT,
+			config
+		);
+		if (!check_result.success) {
+			fprintf(stderr, "%s\n", check_result.error_message);
+			cute_shader_free_result(check_result);
+			goto end;
+		}
+		cute_shader_free_result(check_result);
+
+		char* source = cute_shader_preprocess(input_content, config);
+		if (source == NULL) {
+			fprintf(stderr, "Error while preprocessing the input\n");
+			goto end;
+		}
+		strip_line_markers(source);
+
+		bool wrote_ok = true;
+		if (output_header_path != NULL) {
+			wrote_ok = write_source_header_file(output_header_path, source, var_name);
+			if (!wrote_ok) perror("Error while writing header");
+		}
+		cf_free(source);
 		if (!wrote_ok) goto end;
 	} else {
 		CF_ShaderCompilerFile stub = {

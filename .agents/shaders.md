@@ -19,6 +19,23 @@
   sits behind a vertex-stage `#if` because CF sets it for the vertex stage only and refuses to
   let anyone else set it. Name project includes `.glsl` for syntax highlighting. Editor and
   checker setup is under "GLSL tooling" below.
+- A shader for CF's built-in 3D shapes (`cf_make_draw3d_shape_shader`) is compiled with
+  `compile_shape_shader` and loaded with `bgame_load_shape_shader`. Its header holds the
+  snippet's source with the includes resolved and the macros expanded, not bytecode: CF
+  stitches the snippet between its own stroke and solid pipelines, whose text is private to
+  `cute_draw3d.cpp`, and compiles both when the shader is made, which every build of CF can
+  do. So the tool cannot produce what CF would run. It compiles the snippet against a
+  stand-in of the contract instead (`shape_check_fs` in `tools/shaderc.c`, the
+  `ShapeParams` of CF's header written again), so that a mistake fails the build with the
+  snippet's line and not at load, where CF logs it and the shape is drawn by the built-in
+  shader with nothing else to show for it. The stand-in follows CF's struct by hand. The
+  preprocessor's line markers are taken out of the text (`strip_line_markers`): CF's
+  compiler refuses them in a source it is given. The snippet declares its uniform block as
+  a draw shader does, `shd_uniforms` at binding 1 of `CF_UNIFORM_SET`, and
+  `BGAME_SHADER_STAGE` is `BGAME_SHADER_STAGE_SHAPE` in it. Checked in the game on Linux:
+  the snippet fogging a disc, a changed snippet remade by a hot reload, and three broken
+  snippets refused by the tool. `glslangValidator` refuses the snippet on its own for the
+  unknown `ShapeParams`, as it does a draw shader's for `ShaderParams`.
 
 ## GLSL tooling
 
