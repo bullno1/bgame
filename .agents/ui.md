@@ -41,6 +41,24 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   element opens, as in clay, so `bgame_ui_state` inside a declaration is the element's own
   (the menu button's sprite instance). `bgame_ui_open` returns the id; a scene stores it to
   read the box back (`dungeon_view_id` in the dungeon).
+- A state (`bgame_ui_state`) is the private memory of the code that declares it, keyed by
+  its tag and the open scope and not the open element: a pushed id then keeps the states
+  of a loop's siblings apart as it does their ids, and a state can sit before the element
+  that needs its value. In an element's declaration or directly in its body the scope is
+  the element, so `bgame_ui_state_of` with the element's id finds it; in an outlet or
+  under a pushed id it does not, the scope there having an id that no element has. What
+  an element says about itself for someone else to read by its id is an annotation
+  (`bgame_ui_annotate`, `bgame_ui_annotation_of`), keyed by the open element whatever the
+  scope. It is given whole every frame and nothing is carried over: one that is not
+  declared again is absent a frame later, and of two on one element in a frame the last
+  stands. Its tag has another shape than a state's (`BUI_ANNOTATION_TAG`), so one does
+  not compile where the other is meant, which is also what lets the two share their
+  tables. Outside any element it is the root's, whose id is 0. Both read-backs answer
+  last frame's, and unlike the tree's they do so only inside a frame: the tables rotate
+  in `bgame_ui_begin` alone, so after `bgame_ui_end` they still answer the frame before
+  the one just built. Checked with a headless driver of the UI core, by annotations of
+  an int, a struct and a function pointer read back in the following frame. Not tried:
+  across a reload, where a tag has a new address and a state is lost for a frame.
 - Layout runs widths then heights, like clay: a `measure` callback is asked for its natural
   size (`FLT_MAX`) during the width pass only when the width sizing is on the fit
   basis (`BUI_FIT`), and again with the settled width before the height pass, which is how

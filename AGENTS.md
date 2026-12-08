@@ -88,8 +88,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
   `bgame_ui_text`, rich text and text styles, the text theme, translations and
   `cmd/linux/extract`.
 - `.agents/ui.md`: declaring UI: the tree of a frame and its read-backs one frame behind, ids
-  and keys, sizing (`BUI_FLEX` and its presets), the layout passes, floating elements, the
-  pointer under dear imgui.
+  and keys, an element's state and its annotations, sizing (`BUI_FLEX` and its presets), the
+  layout passes, floating elements, the pointer under dear imgui.
 - `.agents/ui-transitions-focus.md`: transitions and poses (enter, exit, move), opacity,
   tweens, presence, modals, focus and action routing, what a leaving subtree does with input.
 - `.agents/ui-composites-inspector.md`: writing a composite (the `_at` pair, owners, outlets),

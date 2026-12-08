@@ -1696,6 +1696,25 @@ bgame_ui__state_of(bgame_ui_id_t id, const void* tag) {
 }
 
 void*
+bgame_ui__annotate(size_t size, size_t alignment, const void* tag) {
+	ui_state_key_t key = {
+		.id = bgame_ui_open_id(),
+		.tag = tag,
+	};
+	void** annotation_ptr = bhamt_upsert(&ui_current_states, key, bgame_frame_arena());
+	if (*annotation_ptr == NULL) {
+		*annotation_ptr = bgame_alloc_for_frame(size, alignment);
+	}
+
+	return *annotation_ptr;
+}
+
+const void*
+bgame_ui__annotation_of(bgame_ui_id_t id, const void* tag) {
+	return bgame_ui__state_of(id, tag);
+}
+
+void*
 bgame_ui__push_ctx(size_t size, size_t alignment, ptrdiff_t offset, const void* tag) {
 	barena_t* frame_arena = bgame_frame_arena();
 

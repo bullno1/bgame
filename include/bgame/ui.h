@@ -633,6 +633,8 @@ bgame_ui_locale(void);
 /*! Declare a tag to be used with @ref bgame_ui_state */
 #define BUI_STATE_TAG(TYPE) struct { TYPE bgame_ui__type; }
 
+#define BUI_ANNOTATION_TAG(TYPE) struct { TYPE bgame_ui__annotation; }
+
 /*! Declare a tag to be used with @ref bgame_ui_push_ctx */
 #define BUI_CTX_TAG(TYPE) struct { bgame_ui__ctx_link_t bgame_ui__link; TYPE bgame_ui__ctx; }
 
@@ -657,6 +659,16 @@ bgame_ui_locale(void);
  */
 #define bgame_ui_state_of(ID, TAG) \
 	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), &TAG))
+
+#define bgame_ui_annotate(TAG, ...) \
+	(*(typeof(TAG.bgame_ui__annotation)*)bgame_ui__annotate( \
+		sizeof(TAG.bgame_ui__annotation), \
+		_Alignof(typeof(TAG.bgame_ui__annotation)), \
+		&TAG \
+	) = (__VA_ARGS__))
+
+#define bgame_ui_annotation_of(ID, TAG) \
+	((const typeof(TAG.bgame_ui__annotation)*)bgame_ui__annotation_of((ID), &TAG))
 
 /**
  * Declare an inline element state
@@ -743,6 +755,12 @@ bgame_ui__state(size_t size, size_t alignment, const void* tag);
 
 void*
 bgame_ui__state_of(bgame_ui_id_t id, const void* tag);
+
+void*
+bgame_ui__annotate(size_t size, size_t alignment, const void* tag);
+
+const void*
+bgame_ui__annotation_of(bgame_ui_id_t id, const void* tag);
 
 void*
 bgame_ui__push_ctx(size_t size, size_t alignment, ptrdiff_t offset, const void* tag);
