@@ -56,7 +56,14 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   The id cannot sit in the declaration because the braces are evaluated after the
   element opens, as in clay, so `bgame_ui_state` inside a declaration is the element's own
   (the menu button's sprite instance). `bgame_ui_begin` returns the id; a scene stores it to
-  read the box back (`dungeon_view_id` in the dungeon). Checked with a headless driver:
+  read the box back (`dungeon_view_id` in the dungeon), in a block taken inside it with
+  `bgame_ui_open_id()`. An element's name is written once (the user's review): an id
+  wanted after the element is taken in its block, and one wanted before the element
+  is declared comes from a key held in a variable or made by a function, rooted under
+  the open element (`BUI_KEY_UNDER(bgame_ui_open_id(), name, 0)`), which the
+  declaration takes and `bgame_ui_id_of` resolves; never the name in a lookup and
+  again in the declaration. Rooted, since the lookup may sit deeper than the
+  declaration; the key then skips an outlet open at that place. Checked with a headless driver:
   the id taken from a named, an indexed, an anonymous and a rooted key before the
   declaration is the declared element's, in an outlet too, and the same over frames.
 - What declares an element is named by one rule, the user's. `open`, `configure` and
@@ -131,16 +138,15 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   state declared in an element's declaration and in an outlet, each the open
   element's. Not tried:
   across a reload, where a tag has a new address and a state is lost for a frame.
-  A state that an element's own declaration needs is taken by the element's key before
-  it opens (`bgame_ui_state_for`, `BUI_STATE_FOR_WHEN`), as `bgame_ui_id_of` gives
-  its id ahead of the declaration. It is the record `bgame_ui_state` answers inside the
-  element. The value has to exist before the element because `BUI_STATE_WHEN` is a
-  statement, which no initializer holds, and because code before the element may need
-  it as well. The key is resolved as `bgame_ui_id_of` resolves it, so the call
-  is made where the element is declared, and an anonymous key names the record of the
-  next anonymous element. Checked with a headless
-  driver: the same address before and inside the element for a rooted key, a name and an
-  indexed key, and a presence that leaves declared with the value held.
+  A state that an element's own declaration needs is declared by a function the
+  declaration calls: the braces are evaluated after the element opens, so
+  `bgame_ui_state` there is the element's own, and a function holds a statement such as
+  `BUI_STATE_WHEN`, which no initializer does. A value that two fields of a declaration
+  need is two calls of the function, which therefore answers the same twice in a frame:
+  the initializers of a declaration are evaluated in no set order. Such a state was
+  first taken by the element's key before it opened (`bgame_ui_state_for`,
+  `BUI_STATE_FOR_WHEN`), which the user had removed once its one use had become such a
+  function. It declared the record every frame, for an element out of the tree too.
   `bgame_ui_parent` is what makes such a state one that is inherited: a reader walks
   from an element up and takes the first one declared, as an action is routed up to its
   first claimant. The parent is the element a thing was declared in, for a floating

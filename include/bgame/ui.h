@@ -278,7 +278,7 @@ typedef struct {
 
 // }}}
 
-/*! An element. Zero is a fit-sized, undrawn box in the flow. */
+/*! An element config. */
 typedef struct {
 	bgame_ui_layout_t layout;
 	bgame_ui_clip_t clip;
@@ -642,14 +642,6 @@ bgame_ui_locale(void);
 		&TAG \
 	)
 
-#define bgame_ui_state_for(KEY, TAG) \
-	(typeof(TAG.bgame_ui__type)*)bgame_ui__state_for( \
-		BUI_KEY_OF(KEY), \
-		sizeof(TAG.bgame_ui__type), \
-		_Alignof(typeof(TAG.bgame_ui__type)), \
-		&TAG \
-	)
-
 /**
  * Read another element's state
  *
@@ -688,11 +680,6 @@ bgame_ui_locale(void);
 #define BUI_STATE_WHEN(COND, TYPE, NAME) \
 	static BUI_STATE_TAG(TYPE) NAME##_tag; \
 	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag); \
-	if (COND)
-
-#define BUI_STATE_FOR_WHEN(KEY, COND, TYPE, NAME) \
-	static BUI_STATE_TAG(TYPE) NAME##_tag; \
-	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state_for(KEY, NAME##_tag); \
 	if (COND)
 
 /**
@@ -745,9 +732,6 @@ struct bgame_ui__ctx_link_s {
 
 void*
 bgame_ui__state(size_t size, size_t alignment, const void* tag);
-
-void*
-bgame_ui__state_for(bgame_ui_key_t key, size_t size, size_t alignment, const void* tag);
 
 void*
 bgame_ui__state_of(bgame_ui_id_t id, const void* tag);

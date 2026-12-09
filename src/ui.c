@@ -1644,10 +1644,10 @@ bgame_ui_locale(void) {
 
 // State and context {{{
 
-static void*
-declare_state(bgame_ui_id_t id, size_t size, size_t alignment, const void* tag) {
+void*
+bgame_ui__state(size_t size, size_t alignment, const void* tag) {
 	ui_state_key_t key = {
-		.id = id,
+		.id = bgame_ui_open_id(),
 		.tag = tag,
 	};
 	barena_t* frame_arena = bgame_frame_arena();
@@ -1664,16 +1664,6 @@ declare_state(bgame_ui_id_t id, size_t size, size_t alignment, const void* tag) 
 	}
 
 	return *state_ptr;
-}
-
-void*
-bgame_ui__state(size_t size, size_t alignment, const void* tag) {
-	return declare_state(bgame_ui_open_id(), size, alignment, tag);
-}
-
-void*
-bgame_ui__state_for(bgame_ui_key_t key, size_t size, size_t alignment, const void* tag) {
-	return declare_state(resolve_key(&key), size, alignment, tag);
 }
 
 void*
