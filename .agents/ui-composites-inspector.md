@@ -1,15 +1,26 @@
 # UI: declaration locations, composites, the inspector and problems
 
-- Every element carries where it was declared. `BUI` and `bgame_ui_open` are object-like
-  macros that capture `__LINE__` at their own token and hand the parenthesized text that
-  follows to a function-like macro, because clang gives a multi-line invocation the line
-  of its last token (gcc its first). `BUI_CALL_WITH_LOC(fn_at)` and
-  `BUI_CALL_WITH_LOC_AND_CONFIG(fn_at, config_t)` package the same trick for any
-  function taking a location first, so a widget's macro is one object-like line.
+- Every element carries where it was declared, and the line meant is the one a
+  multi-line invocation ends on, where the children's block opens: the user's
+  intention. So every macro that records a location is one plain function-like macro
+  with `BUI_HERE()` in it, which is that line with clang and MSVC and the macro's own
+  line with gcc, which gives a macro's name line whatever the macro's shape; nothing
+  was found that gets the end line out of gcc (`__LINE__` or `__builtin_LINE()`, in
+  any part of the macro, with macro tracking off). They were an object-like macro
+  capturing `__LINE__` at its own token and handing the parentheses that follow to a
+  second macro, which is the one way to get the first line from all three compilers
+  and was built on the belief that it was needed for the end line; it also kept a
+  helper from wrapping a macro. Measured with a three-line invocation compiled and run
+  by each compiler, MSVC through msvc-wine with both of its preprocessors. A
+  `__LINE__` the caller writes in the arguments is its own line with clang and gcc
+  and the last line with MSVC. `BUI_CALL_WITH_LOC(fn_at, ...)` and
+  `BUI_CALL_WITH_LOC_AND_CONFIG(fn_at, config_t, ...)` are the form for any
+  function taking a location first, so a composite's macro is one line passing its
+  arguments on.
   Content carries an optional `debug_name` for the inspector (`sprite`, `text`), not a
   location: goto definition from the declaration reaches the draw. The name, the file and
   the debug name are copied into the frame arena at declaration, because the inspector
-  reads the previous tree before `bgame_ui_begin`, which on the first frame after a reload
+  reads the previous tree before `bgame_ui_layout_begin`, which on the first frame after a reload
   is one the old module built: a literal of that module is gone, or reads as garbage where
   the new module landed.
   Only strings; the callbacks a node holds are called within their own frame.
@@ -55,10 +66,10 @@
 - A function that declares a subtree, a composite (`menu_button`, `dialog`; "widget"
   would name every element), declares its elements inside itself, so a pick would point
   at the composite. The convention is the `_at` pair: `menu_button_at(bgame_ui_loc_t loc,
-  ...)` opens its root with `BUI_AT(loc, ...)` and `#define menu_button
-  BUI_CALL_WITH_LOC_AND_CONFIG(menu_button_at, menu_button_config_t)` places the call at
-  its first line. The root's `loc` is that line and its `def` the `BUI_AT` line, shown as
-  "Defined" by the inspector. An element opened with `BUI_AT` or `bgame_ui_open_at` is a
+  ...)` opens its root with `BUI_COMPOSITE(loc, ...)` and `#define menu_button(...)
+  BUI_CALL_WITH_LOC_AND_CONFIG(menu_button_at, menu_button_config_t, __VA_ARGS__)`
+  places the call. The root's `loc` is that line and its `def` the `BUI_COMPOSITE` line, shown as
+  "Defined" by the inspector. An element opened with `BUI_COMPOSITE` or `bgame_ui_composite_begin` is a
   composite root, and every element the composite's own code declares under it has it
   as `owner` (an element under an owned one has the same owner), the relation React
   DevTools calls owner. A pick jumps from what is under the pointer to its owner, and on,
@@ -66,11 +77,11 @@
   debug window) is set. That is the
   boundary Flutter gets from its project root filter, declared instead of inferred from
   paths, so it works for a composite in the same file as its caller. Content the caller
-  provides goes through an outlet (`bgame_ui_outlet_begin("body")` /
-  `bgame_ui_outlet_end`, or `BUI_OUTLET` around a callback): a begin/end composite opens
+  provides goes through an outlet (`bgame_ui_outlet_open("body")` /
+  `bgame_ui_outlet_close`, or `BUI_OUTLET` around a callback): a begin/end composite opens
   it at the end of its begin and ends it at the start of its end. The outlet is a named
   id scope under the open element, so the caller's names and anonymous ordinals never
-  meet the composite's, and what is declared in it, through nested `BUI_ID_SCOPE`s too,
+  meet the composite's, and what is declared in it
   has the composite's own owner (none from a scene, the enclosing composite when the
   composite sits in another's code), carries the outlet's name for the inspector
   ("Outlet") and is picked as the caller's. "Outlet" rather than slot because React and
@@ -79,10 +90,10 @@
   composite root, so their children are the caller's without an outlet.
 - Picking is driven by the game: its "Pick" button and F11 call
   `bgame_ui_inspect_pick_start` with flags (`bgame_ui_pick_flag_t`) and bgame reads the
-  pointer for it in `bgame_ui_begin`, hiding the pointer from the
+  pointer for it in `bgame_ui_layout_begin`, hiding the pointer from the
   UI meanwhile unless `PASS_POINTER` is set, so the locking click activates nothing.
   A pick wants what is drawn, hover what can be interacted with, so while one is in
-  progress `bgame_ui_begin` builds a second chain for it that ignores `passthrough` and
+  progress `bgame_ui_layout_begin` builds a second chain for it that ignores `passthrough` and
   the block on entering and exiting elements; the hover chain is unchanged. Before that
   a composite made of passthrough floating elements (the radial, the portraits floating
   over the party's cells) could not be picked at all, deep or not: the pick fell through
@@ -114,7 +125,7 @@
   transition record, a focus node and an inspector row of its own and its children do
   not collide in turn; only the later one is flagged, with the first's location in its
   message, since a report always lands on the open element and the first is closed by
-  then, and a read-back through `bgame_ui_make_key`
+  then, and a read-back through `bgame_ui_id_of`
   still means the first. The inspector lists the problems above the tree, each with
   "Open" for its location, and marks the flagged rows, and the flagged elements are
   outlined while a renderer shows the tree or a pick is on. An element's problems and

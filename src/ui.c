@@ -24,7 +24,7 @@ typedef struct ui_scope_s ui_scope_t;
 
 struct ui_scope_s {
 	bgame_ui_id_t id;
-	/*! NULL for a pushed id */
+	/*! NULL for an outlet */
 	bgame_ui_node_t* node;
 	ui_scope_t* parent;
 	int num_anonymous;
@@ -58,13 +58,13 @@ BGAME_VAR(bgame_translation_t*, ui_translation) = NULL;
 BGAME_VAR(ui_state_table_t, ui_previous_states) = { 0 };
 BGAME_VAR(ui_state_table_t, ui_current_states) = { 0 };
 BGAME_VAR(uint64_t, ui_problem_hash) = 0;
-// Plain statics on purpose: rebuilt by every bgame_ui_begin
+
+// Plain statics on purpose: rebuilt every frame
 static ui_ctx_stacks_t ui_ctx_stacks = { 0 };
 static ui_string_table_t ui_frame_strings = { 0 };
 static ui_scope_t ui_root_scope = { 0 };
 static ui_scope_t* ui_scope = NULL;
 static bgame_ui_node_t* ui_open = NULL;
-static bool ui_block_pending = false;
 
 // Plain static on purpose: a reload zeroes it, so its callbacks are never stale
 static struct {
@@ -128,11 +128,11 @@ align_offset(bgame_ui_align_t align, float slack) {
 
 // Ids {{{
 
-bgame_ui_id_t
-bgame_ui_make_id(bgame_ui_id_t scope, const char* name, uint64_t index) {
+static bgame_ui_id_t
+make_id(bgame_ui_id_t base, const char* name, uint64_t index) {
 	ChibiHash64Ctx ctx = chibihash64_init(0);
 	uint8_t named = name != NULL;
-	chibihash64_append(&ctx, &scope, sizeof(scope));
+	chibihash64_append(&ctx, &base, sizeof(base));
 	chibihash64_append(&ctx, &named, sizeof(named));
 	if (name != NULL) { chibihash64_append(&ctx, name, strlen(name)); }
 	chibihash64_append(&ctx, &index, sizeof(index));
@@ -140,23 +140,9 @@ bgame_ui_make_id(bgame_ui_id_t scope, const char* name, uint64_t index) {
 	return id != 0 ? id : 1;
 }
 
-bgame_ui_key_t
-bgame_ui_make_key(bgame_ui_id_t scope, const char* name, uint64_t index) {
-	return (bgame_ui_key_t){
-		.name = name,
-		.index = index,
-		.id = bgame_ui_make_id(scope, name, index),
-	};
-}
-
 bgame_ui_id_t
 bgame_ui_open_id(void) {
 	return ui_open != NULL ? ui_open->id : 0;
-}
-
-bgame_ui_id_t
-bgame_ui_scope_id(void) {
-	return ui_scope != NULL ? ui_scope->id : 0;
 }
 
 static const char*
@@ -166,52 +152,48 @@ static ui_scope_t*
 push_scope(bgame_ui_id_t id, bgame_ui_node_t* node) {
 	ui_scope_t* scope = bgame_alloc_for_frame(sizeof(ui_scope_t), _Alignof(ui_scope_t));
 	*scope = (ui_scope_t){ .id = id, .node = node, .parent = ui_scope };
-	// A pushed id inside an outlet is still in it; an element's children are its own
-	if (node == NULL && ui_scope != NULL) {
-		scope->outlet = ui_scope->outlet;
-		scope->outlet_owner = ui_scope->outlet_owner;
-	}
 	ui_scope = scope;
 	return scope;
 }
 
-void
-bgame_ui_push_id(const char* name, uint64_t index) {
+static bgame_ui_id_t
+resolve_key(bgame_ui_key_t* key) {
+	if (key->rooted) {
+		return make_id(key->base, key->name, key->index);
+	}
+
 	if (ui_scope == NULL) {
-		BFMT_ERROR("Id pushed outside of a UI frame");
-		return;
+		return make_id(0, key->name, key->index);
 	}
-	push_scope(bgame_ui_make_id(ui_scope->id, name, index), NULL);
+
+	if (key->name == NULL) { key->index = (uint64_t)ui_scope->num_anonymous; }
+	return make_id(ui_scope->id, key->name, key->index);
+}
+
+bgame_ui_id_t
+bgame_ui__id_of(bgame_ui_key_t key) {
+	return resolve_key(&key);
 }
 
 void
-bgame_ui_pop_id(void) {
-	if (ui_scope == NULL || ui_scope->node != NULL || ui_scope->owns_outlet) {
-		BFMT_ERROR("Id popped without one pushed");
-		return;
-	}
-	ui_scope = ui_scope->parent;
-}
-
-void
-bgame_ui_outlet_begin(const char* name) {
+bgame_ui_outlet_open(const char* name) {
 	if (ui_scope == NULL || name == NULL) {
-		BFMT_ERROR("Outlet begun outside of a UI frame or without a name");
+		BFMT_ERROR("Outlet opened outside of a UI frame or without a name");
 		return;
 	}
 	// The content is owned by whoever owns the composite whose outlet this is
 	const bgame_ui_node_t* composite = ui_open;
 	while (composite != NULL && !composite->composite) { composite = composite->parent; }
-	ui_scope_t* scope = push_scope(bgame_ui_make_id(ui_scope->id, name, 0), NULL);
+	ui_scope_t* scope = push_scope(make_id(ui_scope->id, name, 0), NULL);
 	scope->outlet = frame_strcpy(name);
 	scope->outlet_owner = composite != NULL ? composite->owner : 0;
 	scope->owns_outlet = true;
 }
 
 void
-bgame_ui_outlet_end(void) {
+bgame_ui_outlet_close(void) {
 	if (ui_scope == NULL || !ui_scope->owns_outlet) {
-		BFMT_ERROR("Outlet ended without one begun");
+		BFMT_ERROR("Outlet closed without one open");
 		return;
 	}
 	ui_scope = ui_scope->parent;
@@ -301,6 +283,12 @@ bgame_ui_exited(bgame_ui_id_t id) {
 	return state != NULL
 		&& state->phase == BGAME_UI_TRANSITION_EXITING
 		&& state->progress >= 1.f;
+}
+
+bgame_ui_id_t
+bgame_ui_parent(bgame_ui_id_t id) {
+	const bgame_ui_node_t* node = find_node(ui_previous, id);
+	return node != NULL ? node->parent->id : 0;
 }
 
 bool
@@ -442,12 +430,12 @@ bgame_ui_report(bgame_ui_loc_t loc, const char* message) {
 }
 
 bgame_ui_id_t
-bgame_ui__begin(bgame_ui_loc_t loc, bgame_ui_key_t key) {
-	return bgame_ui__begin_at((bgame_ui_loc_t){ 0 }, loc, key);
+bgame_ui_open(bgame_ui_loc_t loc, bgame_ui_key_t key) {
+	return bgame_ui_composite_open((bgame_ui_loc_t){ 0 }, loc, key);
 }
 
 bgame_ui_id_t
-bgame_ui__begin_at(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key) {
+bgame_ui_composite_open(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key) {
 	if (ui_scope == NULL) {
 		BFMT_ERROR("Element opened outside of a UI frame");
 		return 0;
@@ -455,19 +443,16 @@ bgame_ui__begin_at(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key) {
 	bgame_ui_tree_t* tree = ui_current;
 	barena_t* arena = bgame_frame_arena();
 
+	bgame_ui_id_t id = resolve_key(&key);
 	uint64_t index = key.index;
-	bgame_ui_id_t id = key.id;
-	if (id == 0) {
-		if (key.name == NULL) { index = (uint64_t)ui_scope->num_anonymous++; }
-		id = bgame_ui_make_id(ui_scope->id, key.name, index);
-	}
+	if (!key.rooted && key.name == NULL) { ++ui_scope->num_anonymous; }
 
 	bool is_new;
 	bgame_ui_node_t** slot = bhamt_upsert_ex(&tree->index, id, arena, &is_new);
 	bgame_ui_node_t* original = NULL;
 	while (!is_new) {
 		if (original == NULL) { original = *slot; }
-		id = bgame_ui_make_id(original->id, DUPLICATE_SALT, (uint64_t)++original->num_duplicates);
+		id = make_id(original->id, DUPLICATE_SALT, (uint64_t)++original->num_duplicates);
 		slot = bhamt_upsert_ex(&tree->index, id, arena, &is_new);
 	}
 
@@ -515,17 +500,19 @@ bgame_ui__begin_at(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key) {
 }
 
 bgame_ui_id_t
-bgame_ui__configure(const bgame_ui_element_t* element) {
+bgame_ui_configure(bgame_ui_element_config_t config) {
 	if (ui_scope == NULL || ui_open == NULL || ui_open->parent == NULL) {
 		BFMT_ERROR("Element configured without one begun");
 		return 0;
 	}
 	bgame_ui_tree_t* tree = ui_current;
 	bgame_ui_node_t* node = ui_open;
-	node->decl = *element;
-	node->decl.content.debug_name = frame_strcpy(element->content.debug_name);
-	if (element->content.describe != NULL) {
-		element->content.describe(bgame_begin_str(), element->content.userdata);
+	bool exiting = node->decl.transition.exiting;
+	node->decl = config;
+	node->decl.transition.exiting |= exiting;
+	node->decl.content.debug_name = frame_strcpy(config.content.debug_name);
+	if (config.content.describe != NULL) {
+		config.content.describe(bgame_begin_str(), config.content.userdata);
 		node->description = bgame_end_str().chars;
 	}
 
@@ -538,33 +525,25 @@ bgame_ui__configure(const bgame_ui_element_t* element) {
 		tree->last_floating = node;
 		++tree->num_floating;
 	}
-	if (element->transition.duration > 0.f) {
+	if (config.transition.duration > 0.f) {
 		node->next_transition = tree->first_transition;
 		tree->first_transition = node;
 		++tree->num_transition;
-	} else if (!transform_is_identity(&element->transform.value)) {
+	} else if (!transform_is_identity(&config.transform.value)) {
 		node->next_transform = tree->first_transform;
 		tree->first_transform = node;
 		++tree->num_transform;
 	}
-	if (element->content.draw != NULL) { ++tree->num_content; }
+	if (config.content.draw != NULL) { ++tree->num_content; }
 	if (node_clips(node)) { ++tree->num_clip; }
 
-	if (element->focus.kind != BGAME_UI_FOCUS_NONE) {
-		bgame_ui_focus_open(node->id, &element->focus);
-	} else if (element->focus.flags != 0 || element->focus.claims != 0) {
+	if (config.focus.kind != BGAME_UI_FOCUS_NONE) {
+		bgame_ui_focus_open(node->id, &config.focus);
+	} else if (config.focus.flags != 0 || config.focus.claims != 0) {
 		bgame_ui_report(BUI_AT_ELEMENT, "Focus flags or claims on an element that is neither a target nor a group");
 	}
 
-	ui_block_pending = true;
 	return node->id;
-}
-
-bool
-bgame_ui__block(void) {
-	bool pending = ui_block_pending;
-	ui_block_pending = false;
-	return pending;
 }
 
 void
@@ -574,7 +553,7 @@ bgame_ui_close(void) {
 		return;
 	}
 	if (ui_scope->node == NULL) {
-		BFMT_ERROR("Element closed with an id still pushed");
+		BFMT_ERROR("Element closed with an outlet still open");
 		return;
 	}
 	if (ui_open == NULL || ui_open->parent == NULL) {
@@ -588,7 +567,6 @@ bgame_ui_close(void) {
 	}
 	ui_open = node->parent;
 	ui_scope = ui_scope->parent;
-	ui_block_pending = false;
 }
 
 // }}}
@@ -1472,7 +1450,7 @@ ptr_eq(const void* glhs, const void* grhs, size_t size) {
 }
 
 void
-bgame_ui_begin(const bgame_ui_frame_t* frame) {
+bgame_ui_layout_begin(const bgame_ui_frame_t* frame) {
 	if (ui_scope != NULL) {
 		BFMT_ERROR("UI frame begun inside another");
 		return;
@@ -1581,7 +1559,7 @@ log_problems(const bgame_ui_tree_t* tree) {
 }
 
 void
-bgame_ui_end(void) {
+bgame_ui_layout_end(void) {
 	if (ui_scope == NULL) {
 		BFMT_ERROR("UI frame ended without one begun");
 		return;
@@ -1590,7 +1568,7 @@ bgame_ui_end(void) {
 	if (ui_open != &tree->root) {
 		bgame_ui_report(BUI_AT_ELEMENT, "An element in this subtree was never closed");
 	} else if (ui_scope != &ui_root_scope) {
-		BFMT_ERROR("UI frame ended with an id still pushed");
+		BFMT_ERROR("UI frame ended with an outlet still open");
 	}
 
 	layout_tree(tree);
@@ -1666,10 +1644,10 @@ bgame_ui_locale(void) {
 
 // State and context {{{
 
-void*
-bgame_ui__state(size_t size, size_t alignment, const void* tag) {
+static void*
+declare_state(bgame_ui_id_t id, size_t size, size_t alignment, const void* tag) {
 	ui_state_key_t key = {
-		.id = bgame_ui_scope_id(),
+		.id = id,
 		.tag = tag,
 	};
 	barena_t* frame_arena = bgame_frame_arena();
@@ -1689,29 +1667,20 @@ bgame_ui__state(size_t size, size_t alignment, const void* tag) {
 }
 
 void*
+bgame_ui__state(size_t size, size_t alignment, const void* tag) {
+	return declare_state(bgame_ui_open_id(), size, alignment, tag);
+}
+
+void*
+bgame_ui__state_for(bgame_ui_key_t key, size_t size, size_t alignment, const void* tag) {
+	return declare_state(resolve_key(&key), size, alignment, tag);
+}
+
+void*
 bgame_ui__state_of(bgame_ui_id_t id, const void* tag) {
 	ui_state_key_t key = { .id = id, .tag = tag };
 	void** state_ptr = bhamt_get(&ui_previous_states, key);
 	return state_ptr != NULL ? *state_ptr : NULL;
-}
-
-void*
-bgame_ui__annotate(size_t size, size_t alignment, const void* tag) {
-	ui_state_key_t key = {
-		.id = bgame_ui_open_id(),
-		.tag = tag,
-	};
-	void** annotation_ptr = bhamt_upsert(&ui_current_states, key, bgame_frame_arena());
-	if (*annotation_ptr == NULL) {
-		*annotation_ptr = bgame_alloc_for_frame(size, alignment);
-	}
-
-	return *annotation_ptr;
-}
-
-const void*
-bgame_ui__annotation_of(bgame_ui_id_t id, const void* tag) {
-	return bgame_ui__state_of(id, tag);
 }
 
 void*

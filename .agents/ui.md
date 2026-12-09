@@ -12,9 +12,9 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   the padding, where a content draws), `bgame_ui_transition_state` and the carry-over
   of state and transition records, so every read-back is one frame behind and the frame
   allocator must advance exactly once per UI frame: a second advance frees the previous
-  tree. `ui_previous` rotates at `bgame_ui_begin` and again at `bgame_ui_end`, so outside
+  tree. `ui_previous` rotates at `bgame_ui_layout_begin` and again at `bgame_ui_layout_end`, so outside
   a frame it is the last completed tree, in the arena the next reset spares; a read-back
-  before `bgame_ui_begin` (the dungeon's view box, the inspector) would otherwise find the
+  before `bgame_ui_layout_begin` (the dungeon's view box, the inspector) would otherwise find the
   tree of two frames ago in the arena just reset, intact only until something allocates
   (the inspector's Open button expanding the editor command did, and crashed). The node
   struct (`bgame_ui_node_t`) is not hot reloadable, like a component.
@@ -28,37 +28,129 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   element is in the tree being built from its own open on, so for one that is new this
   frame the answer depends on where in the frame it is asked; outside a frame both trees
   are the last completed one. It is not `bgame_ui_bounds` with a second lookup: the tree
-  being built has no boxes until the layout in `bgame_ui_end`, so that would answer a
+  being built has no boxes until the layout in `bgame_ui_layout_end`, so that would answer a
   zeroed rectangle where every caller relies on false for "no box yet", and a hidden
   element is declared without having a box.
-- An id is `hash(scope, name, index)`, local by default: the scope is the open element or the
-  last `bgame_ui_push_id`. The key is the first argument of `BUI`, as clay's was: a name,
-  `BUI_KEY(name, index)` with the item's identity as the index, never its position,
-  `BUI_GEN_ID()` for an anonymous element keyed by its ordinal among the scope's anonymous
-  children, or a key from `bgame_ui_make_key(scope, name, index)`, the same struct with
-  its id already resolved, so a read-back can take `key.id` before the declaration;
-  the id cannot sit in the declaration because the braces are evaluated after the
+- An element is declared by a key and read or changed by its id, and no public call
+  mixes the two: a key (`bgame_ui_key_t`) never holds an id and nothing that declares
+  takes one. A key is a name, `BUI_KEY(name, index)` with the item's identity as the
+  index, never its position, `BUI_GEN_KEY()` for an anonymous element keyed by its ordinal
+  among the anonymous elements declared beside it, or `BUI_KEY_UNDER(base, name, index)`,
+  rooted under an id its maker picks, 0 for the top. The id is
+  `hash(base, name, index)`, where the base of a key that is not rooted is the place it
+  is declared in: the open element, or the outlet open in it. `bgame_ui_id_of(key)` is
+  the one way from a key to an id: the id a declaration with that key would get at the
+  point of the call. For a key that is not rooted it is therefore called where the
+  element will be declared and never inside a child, and for an anonymous one it is the
+  next anonymous element's; a rooted key answers the same anywhere, outside a frame
+  too. A rooted key is what an identity that does not follow the tree is made of: an
+  element that changes parent, a composite's items hashed under its root and not under
+  the row they sit in, for which the composite asks `rooted` before it re-bases a
+  caller's key. A child of an outlet cannot be named from outside by a rooted key, the
+  outlet being a level of the hash with no id to give.
+  A key held an id at first (a field, filled by a `bgame_ui_make_key`), which made it a
+  template or an identifier depending on whether it had been resolved, and the place a
+  key resolves in was public for it as a scope (`bgame_ui_scope_id`, with a pushed id
+  that nothing used once a state was keyed by its element). `rooted` is a flag because
+  0 is a base, the top's.
+  The id cannot sit in the declaration because the braces are evaluated after the
   element opens, as in clay, so `bgame_ui_state` inside a declaration is the element's own
-  (the menu button's sprite instance). `bgame_ui_open` returns the id; a scene stores it to
-  read the box back (`dungeon_view_id` in the dungeon).
+  (the menu button's sprite instance). `bgame_ui_begin` returns the id; a scene stores it to
+  read the box back (`dungeon_view_id` in the dungeon). Checked with a headless driver:
+  the id taken from a named, an indexed, an anonymous and a rooted key before the
+  declaration is the declared element's, in an outlet too, and the same over frames.
+- What declares an element is named by one rule, the user's. `open`, `configure` and
+  `close` are the three steps and are functions: open the element by its key at a
+  location, give it its declaration, close it. `begin`, `begin_at` and `end` are macros
+  over them: the open and the configure with the location of the call, the same with a
+  location handed in, and the close under another name; a block macro (`BUI`,
+  `BUI_PRESENCE`) is the pair as a loop. The loop is `BGAME_SCOPE`, whose variable is
+  named by its line: a name shared by every block is correct but is a shadowing
+  warning per nested block for a client building with `-Wshadow` or MSVC's `/W4`
+  (compiled with each to see), which only two blocks nested on one line still are.
+  `BUI_PRESENCE` has a loop of its own, its body being conditional, with a variable
+  named the same way. `BUI` ran its body once off a flag in the core before, which
+  `bgame_ui_configure` set and a call in the loop's condition took; that put state in
+  the core, and a call in the presence, for what a loop variable does. A declaration is thus always evaluated with
+  its element open, where its state is, and nothing that takes a declaration is a
+  function, whose argument would be evaluated first. The step functions carry no `__`:
+  no macro has their names, and they may be called directly. What the configure step takes is the element's
+  config (`bgame_ui_element_config_t`, a braced list made one by
+  `BUI_ELEMENT_CONFIG`), named as every composite's `_config_t` is; it was
+  `bgame_ui_element_t`, though an element is what an id names, in the tree. A config
+  is passed by value, to the configure steps as to every composite: it is copied into
+  the element during the call, so a pointer only raised whether it may be NULL and
+  how long it must live, and the callee edits its copy (the modal's root attachment).
+  That is one more copy of the element's config per element and frame, weighed and
+  dismissed. Every begin macro therefore takes a braced list or a variable. A pointer
+  stays where NULL is an answer (the frame of `bgame_ui_layout_begin`). A `__` name is one that
+  only the core's own macros use: what an addon (the presence, the modal) or a game
+  uses is public and has none, which is why the conversion of a name or a key to a
+  key is `BUI_KEY_OF`. The bare element has no
+  word of its own in its names: `bgame_ui_begin` and `bgame_ui_end`
+  over `bgame_ui_open`, `bgame_ui_configure` and `bgame_ui_close`. The frame is the
+  layout's (`bgame_ui_layout_begin`, `bgame_ui_layout_end`), having held the bare pair
+  first: a frame's end left under the old name compiles, closes an element that is not
+  open and lays nothing out. A composite's root is named as one
+  (`bgame_ui_composite_open`, `bgame_ui_composite_begin`, `bgame_ui_composite_end`,
+  `BUI_COMPOSITE`; `ui-composites-inspector.md`) and has the one form, since it always
+  takes its caller's location; it was the element's `begin_at` and `BUI_AT`, which read
+  as a free element with a location and hid the ownership. `_at` thus means an explicit
+  location and nothing else, and the bare element has no such form while nothing needs
+  one. An outlet has an open and a close only (`bgame_ui_outlet_open`,
+  `bgame_ui_outlet_close`, `BUI_OUTLET` as the block): it is no element, has no
+  declaration to configure and takes no location, so a begin would be the open under
+  a second name. The presence and the modal
+  follow it under their own prefixes. Before the rule the core's step was a `begin`
+  under an `open` macro and the presence's the reverse.
 - A state (`bgame_ui_state`) is the private memory of the code that declares it, keyed by
-  its tag and the open scope and not the open element: a pushed id then keeps the states
-  of a loop's siblings apart as it does their ids, and a state can sit before the element
-  that needs its value. In an element's declaration or directly in its body the scope is
-  the element, so `bgame_ui_state_of` with the element's id finds it; in an outlet or
-  under a pushed id it does not, the scope there having an id that no element has. What
-  an element says about itself for someone else to read by its id is an annotation
-  (`bgame_ui_annotate`, `bgame_ui_annotation_of`), keyed by the open element whatever the
-  scope. It is given whole every frame and nothing is carried over: one that is not
-  declared again is absent a frame later, and of two on one element in a frame the last
-  stands. Its tag has another shape than a state's (`BUI_ANNOTATION_TAG`), so one does
-  not compile where the other is meant, which is also what lets the two share their
-  tables. Outside any element it is the root's, whose id is 0. Both read-backs answer
-  last frame's, and unlike the tree's they do so only inside a frame: the tables rotate
-  in `bgame_ui_begin` alone, so after `bgame_ui_end` they still answer the frame before
-  the one just built. Checked with a headless driver of the UI core, by annotations of
-  an int, a struct and a function pointer read back in the following frame. Not tried:
+  its tag and the open element: in an outlet it
+  is still the element's, and `bgame_ui_state_of` with the element's id finds it wherever
+  under the element it was declared. The key was the place a key resolves in at first,
+  with an id pushed without an element to keep the states of a loop's siblings apart, so
+  that a state could sit before the element that needs its value; that hid a state
+  declared in an outlet (a panel's body) from the element's id, and the state ahead of
+  its element has a call of its own since. What follows from the element as the key: a
+  loop that emits siblings declares each one's state
+  inside the sibling or by its key, never between them with one tag; and what a caller
+  declares in a composite's outlet is a record of the composite's element, which meets
+  the composite's own only under the same tag. Outside any element it is the root's,
+  whose id is 0.
+  What an element says about itself for someone else to read by its id is a state as
+  well, assigned whole each frame (`*bgame_ui_state(tag) = value`) and read with
+  `bgame_ui_state_of`. It had a pair of calls of its own (`bgame_ui_annotate`,
+  `bgame_ui_annotation_of`) while a state was keyed by the scope, since a reader by id
+  would not find one declared in an outlet; with the element as the key the pair said
+  nothing a state does not and was removed. One that is not declared again is absent a
+  frame later, and of two assignments on one element in a frame the last stands. The
+  read-back answers
+  last frame's, and unlike the tree's it does so only inside a frame: the tables rotate
+  in `bgame_ui_layout_begin` alone, so after `bgame_ui_layout_end` they still answer the frame before
+  the one just built. Checked with a headless driver of the UI core: states of
+  an int, a struct and a function pointer read back by id in the following frame, and a
+  state declared in an element's declaration and in an outlet, each the open
+  element's. Not tried:
   across a reload, where a tag has a new address and a state is lost for a frame.
+  A state that an element's own declaration needs is taken by the element's key before
+  it opens (`bgame_ui_state_for`, `BUI_STATE_FOR_WHEN`), as `bgame_ui_id_of` gives
+  its id ahead of the declaration. It is the record `bgame_ui_state` answers inside the
+  element. The value has to exist before the element because `BUI_STATE_WHEN` is a
+  statement, which no initializer holds, and because code before the element may need
+  it as well. The key is resolved as `bgame_ui_id_of` resolves it, so the call
+  is made where the element is declared, and an anonymous key names the record of the
+  next anonymous element. Checked with a headless
+  driver: the same address before and inside the element for a rooted key, a name and an
+  indexed key, and a presence that leaves declared with the value held.
+  `bgame_ui_parent` is what makes such a state one that is inherited: a reader walks
+  from an element up and takes the first one declared, as an action is routed up to its
+  first claimant. The parent is the element a thing was declared in, for a floating
+  element too and never its anchor, and an outlet is no step of the
+  walk, having no element. It answers 0 for an element at the top and for an id the
+  previous tree does not have, which an element new this frame is. It reads the tree,
+  so after `bgame_ui_layout_end` it answers the frame just built while a state still
+  answers the one before: the walk belongs inside a frame. Checked with the same kind
+  of driver, the walk included, from a leaf, a floating element and an element that
+  stopped being declared.
 - Layout runs widths then heights, like clay: a `measure` callback is asked for its natural
   size (`FLT_MAX`) during the width pass only when the width sizing is on the fit
   basis (`BUI_FIT`), and again with the settled width before the height pass, which is how
@@ -81,7 +173,7 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   only, largest first, down to their `min`. `aspect_ratio` shrinks the box after both
   axes are sized, before positions. Floating elements are laid out after the flow in
   declaration order against their target's box and painted after it by z.
-- `bgame_ui_begin(NULL)` reports the pointer as absent while dear imgui wants the mouse, so
+- `bgame_ui_layout_begin(NULL)` reports the pointer as absent while dear imgui wants the mouse, so
   the debug window never hovers, clicks or picks what is under it. A caller passing its
   own frame decides that itself (`bgame_ui_app_frame` hands it the default to edit), and
   the keyboard is the scene's bindings' business.

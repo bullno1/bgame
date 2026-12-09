@@ -106,7 +106,7 @@ static bfmt_formatter(rc_ui_node_t, rc_format_node, bfmt_no_options_t) {
 		",\"content\":", RC_JSON_RECT(node->content),
 		",\"clip\":", RC_JSON_RECT(node->clip)
 	);
-	const bgame_ui_element_t* decl = node->decl;
+	const bgame_ui_element_config_t* decl = node->decl;
 	if (decl->focus.kind != BGAME_UI_FOCUS_NONE) {
 		bfmt_print(ctx, ",\"focus\":", decl->focus.kind == BGAME_UI_FOCUS_GROUP ? "\"group\"" : "\"target\"");
 	}

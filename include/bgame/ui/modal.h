@@ -36,7 +36,7 @@
  * The element floats over the root, with an auto focus group.
  * The code between @ref bgame_ui_modal_begin and @ref bgame_ui_modal_end
  * determines the content of the modal.
- * Calling @ref bgame_ui_modal_close inside the code block starts the exit
+ * Calling @ref bgame_ui_modal_dismiss inside the code block starts the exit
  * transition.
  *
  * @ref bgame_ui_modal_begin is true while the modal is open or leaving.
@@ -56,24 +56,30 @@ bgame_ui_modal_active(void);
  * Returns true when the modal is open or leaving
  */
 bool
-bgame_ui_modal_begin_at(bgame_ui_loc_t loc, const char* name, const bgame_ui_element_t* element);
+bgame_ui_modal_open(bgame_ui_loc_t loc, bgame_ui_key_t key);
+
+bool
+bgame_ui_modal_configure(bgame_ui_element_config_t config);
 
 /*! End the modal declaration */
 void
-bgame_ui_modal_end(void);
+bgame_ui_modal_close(void);
 
 /*! Start closing the modal between begin and end, or the open one outside of any */
 void
-bgame_ui_modal_close(void);
+bgame_ui_modal_dismiss(void);
 
 /*! Check whether the current modal is doing its exit transition */
 bool
-bgame_ui_modal_closing(void);
+bgame_ui_modal_is_being_dismissed(void);
 
 /*! `bgame_ui_modal_begin("Name", { .content = ..., .transition = ... })`: @ref bgame_ui_modal_begin_at from here */
-#define bgame_ui_modal_begin bgame_ui__modal_begin_line(__LINE__)
-#define bgame_ui__modal_begin_line(LINE) \
-	bgame_ui_modal_begin_at((bgame_ui_loc_t){ __FILE__, LINE }, bgame_ui__modal_begin_args
-#define bgame_ui__modal_begin_args(NAME, ...) (NAME), BUI__ELEM(__VA_ARGS__))
+#define bgame_ui_modal_begin(KEY, ...) \
+	(bgame_ui_modal_open(BUI_HERE(), BUI_KEY_OF(KEY)) && bgame_ui_modal_configure(BUI_ELEMENT_CONFIG(__VA_ARGS__)))
+
+#define bgame_ui_modal_begin_at(LOC, KEY, ...) \
+	(bgame_ui_modal_open((LOC), BUI_KEY_OF(KEY)) && bgame_ui_modal_configure(BUI_ELEMENT_CONFIG(__VA_ARGS__)))
+
+#define bgame_ui_modal_end bgame_ui_modal_close
 
 #endif

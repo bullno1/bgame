@@ -287,7 +287,7 @@ typedef struct {
 	bgame_ui_focus_t focus;
 	bgame_ui_transition_t transition;
 	bgame_ui_element_transform_t transform;
-} bgame_ui_element_t;
+} bgame_ui_element_config_t;
 
 // Building {{{
 
@@ -313,32 +313,40 @@ bgame_ui_app_frame(void);
  * The frame's size is the UI's space; bgame_ui_render stretches it over the window.
  */
 void
-bgame_ui_begin(const bgame_ui_frame_t* frame);
+bgame_ui_layout_begin(const bgame_ui_frame_t* frame);
 
 /*! Lay out what was declared and play the transitions */
 void
-bgame_ui_end(void);
+bgame_ui_layout_end(void);
 
 /**
- * What distinguishes different elements under the same scope.
+ * How to generate an element's id.
  *
- * If @ref bgame_ui_key_t::id is set (i.e: non-zero), it will be used as the
- * element's id.
- * Otherwise, a fresh id will be generated under the current scope using
- * @ref bgame_ui_key_t::name and @ref bgame_ui_key_t::index.
+ * The id is derived from @ref bgame_ui_key_t::name and @ref bgame_ui_key_t::index
+ * where the key is used: the currently open element, or the current @ref bgame_ui_outlet_open "outlet".
+ *
+ * For a rooted key (@ref BUI_KEY_UNDER), the id is derived under @ref bgame_ui_key_t::base
+ * instead. A base of 0 is the top of the tree.
+ *
+ * A NULL name is an anonymous element (@ref BUI_GEN_KEY): its index is its
+ * order among the anonymous elements declared in the same place.
+ *
+ * @see bgame_ui_id_of
  */
 typedef struct {
 	const char* name;
 	uint64_t index;
-
-	/*! If zero, an id will be generated under the current scope */
-	bgame_ui_id_t id;
+	bgame_ui_id_t base;
+	bool rooted;
 } bgame_ui_key_t;
 
 #define BUI_KEY(NAME, INDEX) ((bgame_ui_key_t){ .name = (NAME), .index = (INDEX) })
 
+#define BUI_KEY_UNDER(BASE, NAME, INDEX) \
+	((bgame_ui_key_t){ .name = (NAME), .index = (INDEX), .base = (BASE), .rooted = true })
+
 /*! The key of an anonymous element */
-#define BUI_GEN_ID() ((const char*)NULL)
+#define BUI_GEN_KEY() ((const char*)NULL)
 
 static inline bgame_ui_key_t
 bgame_ui__key_of_key(bgame_ui_key_t key) {
@@ -350,134 +358,115 @@ bgame_ui__key_of_name(const char* name) {
 	return (bgame_ui_key_t){ .name = name };
 }
 
-#define BUI__KEY_OF(KEY) \
+/**
+ * Create an element key
+ *
+ * Accepts either:
+ *
+ * - A string (`char*`): In this case, a key with the string and index 0 is created
+ * - A key (created with @ref BUI_KEY, @ref BUI_KEY_UNDER or @ref BUI_GEN_KEY):
+ *   The key is returned as-is.
+ *
+ * This is typically used in declaration macro (e.g: @ref BUI) so that it allows
+ * passing a plain string instead of a key.
+ */
+#define BUI_KEY_OF(KEY) \
 	_Generic((KEY), bgame_ui_key_t: bgame_ui__key_of_key, default: bgame_ui__key_of_name)(KEY)
 
-/*! Begin an element under the open scope, declared at @p loc; the scope is its own from here */
 bgame_ui_id_t
-bgame_ui__begin(bgame_ui_loc_t loc, bgame_ui_key_t key);
+bgame_ui__id_of(bgame_ui_key_t key);
+
+/*! Resolve a key into a unique id */
+#define bgame_ui_id_of(KEY) bgame_ui__id_of(BUI_KEY_OF(KEY))
 
 /**
- * @ref bgame_ui__begin for a composite's root, placed at its caller's @p loc and opened at @p def
+ * Open a new element.
+ */
+bgame_ui_id_t
+bgame_ui_open(bgame_ui_loc_t loc, bgame_ui_key_t key);
+
+/**
+ * @ref bgame_ui_open for a composite's root
  *
  * The root owns what the composite declares under it, up to an outlet.
  */
 bgame_ui_id_t
-bgame_ui__begin_at(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key);
+bgame_ui_composite_open(bgame_ui_loc_t def, bgame_ui_loc_t loc, bgame_ui_key_t key);
 
-/*! Give the begun element its declaration, returning its id */
+/*! Configure the currently opened element */
 bgame_ui_id_t
-bgame_ui__configure(const bgame_ui_element_t* element);
-
-/**
- * Open a composite's root, returning its id: `bgame_ui_open_at(loc, "Name", &element)`
- *
- * @p loc is the location the caller gave, see @ref BUI_HERE: the inspector reports this
- * line as where the element is defined.
- */
-#define bgame_ui_open_at bgame_ui__open_at_line(__LINE__)
-#define bgame_ui__open_at_line(LINE) \
-	(bgame_ui__begin_at((bgame_ui_loc_t){ __FILE__, LINE }, bgame_ui__open_at_args
-#define bgame_ui__open_at_args(LOC, KEY, ...) \
-	(LOC), BUI__KEY_OF(KEY)), bgame_ui__configure(__VA_ARGS__))
+bgame_ui_configure(bgame_ui_element_config_t config);
 
 void
 bgame_ui_close(void);
 
-bool
-bgame_ui__block(void);
+/**
+ * Open a composite's root, returning its id
+ *
+ * @p loc is the location the caller gave, see @ref BUI_HERE: the inspector reports this
+ * line as where the element is defined.
+ */
+#define bgame_ui_composite_begin(LOC, KEY, ...) \
+	(bgame_ui_composite_open(BUI_HERE(), (LOC), BUI_KEY_OF(KEY)), bgame_ui_configure(BUI_ELEMENT_CONFIG(__VA_ARGS__)))
+
+#define bgame_ui_composite_end bgame_ui_close
+
+#define bgame_ui_end bgame_ui_close
 
 /**
  * Call a function taking a @ref bgame_ui_loc_t first with the location of the call
  *
- * `FN` must be a function, not a macro.
- * `#define my_composite BUI_CALL_WITH_LOC(my_composite_at)` expands `my_composite(x, y)`
+ * `#define my_composite(...) BUI_CALL_WITH_LOC(my_composite_at, __VA_ARGS__)` expands `my_composite(x, y)`
  * into `my_composite_at(BUI_HERE(), x, y)` and `my_composite()` into `my_composite_at(BUI_HERE())`.
  */
-#define BUI_CALL_WITH_LOC(FN) FN(BUI_HERE() BUI__CALL_WITH_LOC_ARGS
-#define BUI__CALL_WITH_LOC_ARGS(...) __VA_OPT__(,) __VA_ARGS__)
+#define BUI_CALL_WITH_LOC(FN, ...) FN(BUI_HERE() __VA_OPT__(,) __VA_ARGS__)
 
 /**
  * @ref BUI_CALL_WITH_LOC for a function taking a config struct, as a braced list or a variable
  *
- * `#define my_composite BUI_CALL_WITH_LOC_AND_CONFIG(my_composite_at, my_composite_config_t)`
+ * `#define my_composite(...) BUI_CALL_WITH_LOC_AND_CONFIG(my_composite_at, my_composite_config_t, __VA_ARGS__)`
  * expands `my_composite({ .a = 1 })` and `my_composite(config)` into
  * `my_composite_at(BUI_HERE(), ...)`, the way @ref BUI takes its declaration.
  */
-#define BUI_CALL_WITH_LOC_AND_CONFIG(FN, TYPE) FN(BUI_HERE(), ((TYPE[1])BUI__CALL_WITH_LOC_AND_CONFIG_ARGS
-#define BUI__CALL_WITH_LOC_AND_CONFIG_ARGS(...) { __VA_OPT__([0] =) __VA_ARGS__ })[0])
+#define BUI_CALL_WITH_LOC_AND_CONFIG(FN, TYPE, ...) FN(BUI_HERE(), ((TYPE[1]){ __VA_OPT__([0] =) __VA_ARGS__ })[0])
 
-/*! `bgame_ui_open("Name", element)`: @ref bgame_ui_open_at from here. Spelled out, since the wrapper takes a function, not a macro. */
-#define bgame_ui_open bgame_ui__open_line(__LINE__)
-#define bgame_ui__open_line(LINE) (bgame_ui__begin((bgame_ui_loc_t){ __FILE__, LINE }, bgame_ui__open_args
-#define bgame_ui__open_args(KEY, ...) BUI__KEY_OF(KEY)), bgame_ui__configure(__VA_ARGS__))
+#define bgame_ui_begin(KEY, ...) \
+	(bgame_ui_open(BUI_HERE(), BUI_KEY_OF(KEY)), bgame_ui_configure(BUI_ELEMENT_CONFIG(__VA_ARGS__)))
 
-#define BUI__ELEM(...) ((bgame_ui_element_t[1]){ __VA_OPT__([0] =) __VA_ARGS__ })
+#define BUI_ELEMENT_CONFIG(...) (((bgame_ui_element_config_t[1]){ __VA_OPT__([0] =) __VA_ARGS__ })[0])
 
-/**
- * `BUI` placed at a location given to the composite by its caller, see @ref BUI_HERE
- *
- * The element is the composite's root and owns what the following code block declares.
- * A pick on an owned element lands on this line.
- * A deep pick (@ref BGAME_UI_PICK_DEEP) bypasses this rule.
- * Content the caller provides goes in an outlet, see @ref bgame_ui_outlet_begin.
- */
-#define BUI_AT BUI__AT_LINE(__LINE__)
-#define BUI__AT_LINE(LINE) \
-	for (bgame_ui__begin_at((bgame_ui_loc_t){ __FILE__, LINE }, BUI__AT_ARGS
-#define BUI__AT_ARGS(LOC, KEY, ...) \
-	(LOC), BUI__KEY_OF(KEY)), bgame_ui__configure(BUI__ELEM(__VA_ARGS__)); bgame_ui__block(); bgame_ui_close())
+#define BUI_COMPOSITE(LOC, KEY, ...) \
+	BGAME_SCOPE( \
+		(bgame_ui_composite_open(BUI_HERE(), (LOC), BUI_KEY_OF(KEY)), bgame_ui_configure(BUI_ELEMENT_CONFIG(__VA_ARGS__))), \
+		bgame_ui_close() \
+	)
 
-/*! `BUI("X", { .layout = ... }) { children }`, placed at the line of `BUI` */
-#define BUI BUI__AT(__LINE__)
-#define BUI__AT(LINE) \
-	for (bgame_ui__begin((bgame_ui_loc_t){ __FILE__, LINE }, BUI__ARGS
-#define BUI__ARGS(KEY, ...) \
-	BUI__KEY_OF(KEY)), bgame_ui__configure(BUI__ELEM(__VA_ARGS__)); bgame_ui__block(); bgame_ui_close())
-
-/*! Narrow the id scope without an element, for code that emits siblings */
-void
-bgame_ui_push_id(const char* name, uint64_t index);
-
-void
-bgame_ui_pop_id(void);
-
-#define BUI_ID_SCOPE(NAME, INDEX) \
-	BGAME_SCOPE(bgame_ui_push_id((NAME), (INDEX)), bgame_ui_pop_id())
+/*! `BUI("X", { .layout = ... }) { children }` */
+#define BUI(KEY, ...) \
+	BGAME_SCOPE( \
+		(bgame_ui_open(BUI_HERE(), BUI_KEY_OF(KEY)), bgame_ui_configure(BUI_ELEMENT_CONFIG(__VA_ARGS__))), \
+		bgame_ui_close() \
+	)
 
 /**
- * Begin an outlet: where a composite puts the content its caller provides
+ * Open an outlet: where a composite puts the content its caller provides
  *
- * The outlet has its own id scope so its element cannot have id collision with
- * the composite. Elements inside an outlet are attributed to the caller.
+ * The ids of what is declared in an outlet are made under the outlet's name,
+ * so the caller's names cannot collide with the composite's own.
+ * Elements inside an outlet are attributed to the caller.
  */
 void
-bgame_ui_outlet_begin(const char* name);
+bgame_ui_outlet_open(const char* name);
 
 void
-bgame_ui_outlet_end(void);
+bgame_ui_outlet_close(void);
 
 /*! `BUI_OUTLET("body") { config.body(config.ctx); }` */
-#define BUI_OUTLET(NAME) \
-	for (bool bgame_ui__outlet = (bgame_ui_outlet_begin(NAME), true); bgame_ui__outlet; bgame_ui_outlet_end(), bgame_ui__outlet = false)
+#define BUI_OUTLET(NAME) BGAME_SCOPE(bgame_ui_outlet_open(NAME), bgame_ui_outlet_close())
 
-/*! The open element, 0 at the root */
+/*! Get the id of the currently open element */
 bgame_ui_id_t
 bgame_ui_open_id(void);
-
-/*! The open scope: the open element or the last pushed id */
-bgame_ui_id_t
-bgame_ui_scope_id(void);
-
-/*! What @ref bgame_ui_open gives this name and index under @p scope. */
-bgame_ui_id_t
-bgame_ui_make_id(bgame_ui_id_t scope, const char* name, uint64_t index);
-
-/**
- * A key with its id resolved under @p scope, naming the element before it is declared.
- */
-bgame_ui_key_t
-bgame_ui_make_key(bgame_ui_id_t scope, const char* name, uint64_t index);
 
 /*! Where an element was last frame, false if it was not there */
 bool
@@ -485,6 +474,9 @@ bgame_ui_bounds(bgame_ui_id_t id, bgame_ui_rect_t* bounds);
 
 bool
 bgame_ui_content_bounds(bgame_ui_id_t id, bgame_ui_rect_t* content);
+
+bgame_ui_id_t
+bgame_ui_parent(bgame_ui_id_t id);
 
 /*! Last frame's transition of an element, NULL if it had none */
 const bgame_ui_transition_state_t*
@@ -506,7 +498,7 @@ bgame_ui_declared(bgame_ui_id_t id);
  *
  * For example:
  *
- *     BUI(*Modal", {
+ *     BUI("Modal", {
  *         .transition = { ... },  // Zero-initialize .exiting to false
  *     }) {
  *         bgame_ui_id_t modal_id = bgame_ui_open_id();
@@ -552,7 +544,7 @@ bgame_ui_report(bgame_ui_loc_t loc, const char* message);
 const bgame_ui_id_t*
 bgame_ui_over(int* count);
 
-/*! The delta time of the frame begun, as given to @ref bgame_ui_begin */
+/*! The delta time of the frame begun, as given to @ref bgame_ui_layout_begin */
 float
 bgame_ui_dt(void);
 
@@ -633,20 +625,26 @@ bgame_ui_locale(void);
 /*! Declare a tag to be used with @ref bgame_ui_state */
 #define BUI_STATE_TAG(TYPE) struct { TYPE bgame_ui__type; }
 
-#define BUI_ANNOTATION_TAG(TYPE) struct { TYPE bgame_ui__annotation; }
-
 /*! Declare a tag to be used with @ref bgame_ui_push_ctx */
 #define BUI_CTX_TAG(TYPE) struct { bgame_ui__ctx_link_t bgame_ui__link; TYPE bgame_ui__ctx; }
 
 /**
  * Retrieve transient UI state
  *
- * Keyed by @p TAG and the open scope's id. Zero-initialized when first seen,
+ * Keyed by @p TAG and the open element, in an outlet too. Zero-initialized when first seen,
  * carried over from frame to frame while declared, and dropped a frame after
  * it stops being. The address is only good for the frame.
  */
 #define bgame_ui_state(TAG) \
 	(typeof(TAG.bgame_ui__type)*)bgame_ui__state( \
+		sizeof(TAG.bgame_ui__type), \
+		_Alignof(typeof(TAG.bgame_ui__type)), \
+		&TAG \
+	)
+
+#define bgame_ui_state_for(KEY, TAG) \
+	(typeof(TAG.bgame_ui__type)*)bgame_ui__state_for( \
+		BUI_KEY_OF(KEY), \
 		sizeof(TAG.bgame_ui__type), \
 		_Alignof(typeof(TAG.bgame_ui__type)), \
 		&TAG \
@@ -659,16 +657,6 @@ bgame_ui_locale(void);
  */
 #define bgame_ui_state_of(ID, TAG) \
 	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), &TAG))
-
-#define bgame_ui_annotate(TAG, ...) \
-	(*(typeof(TAG.bgame_ui__annotation)*)bgame_ui__annotate( \
-		sizeof(TAG.bgame_ui__annotation), \
-		_Alignof(typeof(TAG.bgame_ui__annotation)), \
-		&TAG \
-	) = (__VA_ARGS__))
-
-#define bgame_ui_annotation_of(ID, TAG) \
-	((const typeof(TAG.bgame_ui__annotation)*)bgame_ui__annotation_of((ID), &TAG))
 
 /**
  * Declare an inline element state
@@ -700,6 +688,11 @@ bgame_ui_locale(void);
 #define BUI_STATE_WHEN(COND, TYPE, NAME) \
 	static BUI_STATE_TAG(TYPE) NAME##_tag; \
 	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag); \
+	if (COND)
+
+#define BUI_STATE_FOR_WHEN(KEY, COND, TYPE, NAME) \
+	static BUI_STATE_TAG(TYPE) NAME##_tag; \
+	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state_for(KEY, NAME##_tag); \
 	if (COND)
 
 /**
@@ -754,13 +747,10 @@ void*
 bgame_ui__state(size_t size, size_t alignment, const void* tag);
 
 void*
-bgame_ui__state_of(bgame_ui_id_t id, const void* tag);
+bgame_ui__state_for(bgame_ui_key_t key, size_t size, size_t alignment, const void* tag);
 
 void*
-bgame_ui__annotate(size_t size, size_t alignment, const void* tag);
-
-const void*
-bgame_ui__annotation_of(bgame_ui_id_t id, const void* tag);
+bgame_ui__state_of(bgame_ui_id_t id, const void* tag);
 
 void*
 bgame_ui__push_ctx(size_t size, size_t alignment, ptrdiff_t offset, const void* tag);

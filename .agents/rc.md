@@ -532,7 +532,7 @@
 - An element is named over the channel by its id as the dump writes it and by nothing
   else: there is no path syntax. A name is free text (the game has an element called
   `HP/MP`), so a path would need an escape, and a client could not hash one into an id
-  either, since outlets and pushed ids are scope levels that are not elements. Walking
+  either, since an outlet is a level of the hash that is not an element. Walking
   the dump by names is the client's, in its own language, where a path is a list. The
   id is a hash of names with a fixed seed, so it stays the same until a declaration's
   names change, and a command looks it up in the frame it acts in, so no box is stale.

@@ -26,7 +26,7 @@ typedef struct {
 } bgame_ui_tween_desc_t;
 
 /**
- * The value of the tween keyed by @p TAG under the open scope
+ * The value of the tween keyed by @p TAG and the open element
  *
  * `bgame_ui_tween(glow, { .target = 1.f, .duration = 0.15f })`, or a
  * @ref bgame_ui_tween_desc_t variable.

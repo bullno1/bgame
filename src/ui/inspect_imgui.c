@@ -24,7 +24,7 @@ draw_loc(const char* label, bgame_ui_loc_t loc) {
 }
 
 static const char*
-content_name(const bgame_ui_element_t* decl) {
+content_name(const bgame_ui_element_config_t* decl) {
 	if (decl->content.draw == NULL) { return ""; }
 	return decl->content.debug_name != NULL ? decl->content.debug_name : "draw";
 }
@@ -129,7 +129,7 @@ draw_sizing(const char* label, const bgame_ui_sizing_t* sizing) {
 
 static void
 draw_details(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t* node) {
-	const bgame_ui_element_t* decl = node->decl;
+	const bgame_ui_element_config_t* decl = node->decl;
 	ImGui_SeparatorText(node->name != NULL ? node->name : "(anonymous)");
 
 	int ordinal = 0;

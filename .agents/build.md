@@ -35,7 +35,7 @@ weston`, `pkill -x` of the game or a compositor "already running" may be another
 without a window by linking the composite's sources against `libbgame.a` and `libcute.so` from
 the `bin` directory with a stub `ui_frame`, as long as nothing measures text. The same link
 drives bgame's own UI core (`bgame_allocator_init`, then `bgame_frame_allocator_next_frame`
-before each `bgame_ui_begin` with an explicit frame): it also needs the installed `libSDL3`, a
+before each `bgame_ui_layout_begin` with an explicit frame): it also needs the installed `libSDL3`, a
 bgame source compiled by hand goes ahead of the archive to stand in for its unit, and that
 compile needs the build's `-DNDEBUG`, or bsfn asserts that the module was never bound. Sessions
 are also sandboxed and cannot see the user's processes: if `./cmd/linux/watch` is running, it

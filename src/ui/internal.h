@@ -42,7 +42,7 @@ struct bgame_ui_node_s {
 	bool composite;
 	/*! The composite root whose code declared it, 0 for none */
 	bgame_ui_id_t owner;
-	bgame_ui_element_t decl;
+	bgame_ui_element_config_t decl;
 	const char* description;
 
 	bgame_ui_node_t* parent;

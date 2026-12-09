@@ -26,7 +26,7 @@ typedef struct {
 bgame_ui_content_t
 bgame_ui_sprite(bgame_ui_sprite_config_t config);
 
-/*! A sprite instance playing an animation, kept as state of the open scope */
+/*! A sprite instance playing an animation, kept as state of the open element */
 struct CF_Sprite*
 bgame_ui_sprite_at_anim(const struct CF_Sprite* sprite, const char* animation);
 

@@ -172,7 +172,7 @@
 - A custom property animates through `bgame_ui_tween`: one float per element and tag,
   gliding from the current value when the target changes and landing on it exactly, timed by
   `bgame_ui_dt` so a headless test drives it. Called inside the declaration it is the
-  element's own, so `bgame_ui_focus_id() == bgame_ui_scope_id()` is "this element is
+  element's own, so `bgame_ui_focus_id() == bgame_ui_open_id()` is "this element is
   focused" there. An exit after the element stops being declared is the widget's, through
   the transition's `exiting`, as for poses.
 - Presence and the modal are addons over the core UI, not parts of it: their units
@@ -183,12 +183,32 @@
 - Presence is the general "keep declaring until the exit ran" (`BUI_PRESENCE`, or the
   `bgame_ui_presence_begin` / `bgame_ui_presence_end` pair), setting `exiting` itself, so
   the caller keeps nothing but the condition; an element with no transition is a plain
-  conditional. The key must be findable before the open (never `BUI_GEN_ID`). The modal
+  conditional. The key must be findable before the open (never `BUI_GEN_KEY`). The modal
   is a presence whose condition the library owns; the list will be one per key.
+  A presence opens before its declaration is evaluated, as `BUI` does, so a state, a
+  tween or a query of the open element in the braces is the presence's own; the
+  declaration was an argument of the begin call at first and saw the parent.
+  `bgame_ui_presence_begin_at` was a function taking a finished element until the names
+  were put under one rule (`ui.md`); it is a macro over the same two steps since, so a
+  composite's declaration is evaluated after the open as well. A leaving presence
+  starts its exit between the open and the
+  declaration, which is why an exit started on an open element stands whatever is
+  configured after it: `bgame_ui_configure` keeps the flag. Checked with a headless
+  driver: the block, the pair and the form with a location leave over the same frames
+  and are then gone, and one whose condition holds again while leaving stays.
 - Modals: the library owns the one open modal, and
-  `bgame_ui_modal_begin(name, decl)` is the request and the declaration at once, true
+  `bgame_ui_modal_begin(key, decl)` is the request and the declaration at once, true
   while the modal is open or leaving, with `bgame_ui_modal_end` after the body
-  (`bgame_ui_modal_begin_at` for a composite's location). It began as dear imgui's
+  (`bgame_ui_modal_begin_at` for a composite's location). Both are macros over
+  `bgame_ui_modal_open` and `bgame_ui_modal_configure`, so a modal's declaration is
+  evaluated with the modal open and may use its state, as any element's; the open is
+  still the request, and answers false without the declaration being evaluated once
+  the exit has run. The key is the element's, as
+  `BUI` takes one, and is passed through: the modal is the element that key declares
+  where the begin stands, so `bgame_ui_id_of` there names it, and a rooted key gives one
+  whose id does not depend on the place. It took a name at first, hashed under a base
+  of its own at the top, which kept a modal apart from an element of the same name and
+  made a key mean something other than it says. It began as dear imgui's
   popups, an open by name and a begin that was inert without one, and the open was folded
   into the begin because every use was a coroutine that opened and then looped on the
   begin.
@@ -206,23 +226,28 @@
   (`bgame_ui_declared`, see `ui.md`), so one whose caller stopped declaring it, a
   terminated coroutine above all, is forgotten a frame later instead of refusing every
   other modal for good, and a modal must be declared every frame to keep its claim. That
-  check is exact only because opening is declaring: with a separate open, a modal opened
-  and not yet begun was in neither tree. `bgame_ui_modal_close()` between begin and end
-  starts the exit the declared transition times. No macro wraps the coroutine's loop:
+  check is exact only because the request is the declaration: with a request made apart
+  from it, a modal requested and not yet begun was in neither tree.
+  `bgame_ui_modal_dismiss()` between begin and end
+  starts the exit the declared transition times. It was called a close until `close`
+  became the name of what closes an element, the modal's included
+  (`bgame_ui_modal_close`, which `bgame_ui_modal_end` is): a call left under the old
+  name compiles and closes the element early instead of dismissing. No macro wraps the coroutine's loop:
   the end must sit between the body and the yield, which a for increment cannot reach.
-  Modal names hash under a scope of their own. Checked with a headless driver and in a
+  Checked with a headless driver, by the begin, the begin with a location and the three
+  steps called directly, each open, dismissed and gone, and in a
   game through `rc.md`'s commands; no test.
-  A close from inside the block starts the exit of the modal's own element in the tree
-  being built, not only at the next begin, so the exit starts on the frame of the close
+  A dismissal from inside the block starts the exit of the modal's own element in the tree
+  being built, not only at the next begin, so the exit starts on the frame of the dismissal
   and everything above about a leaving subtree holds from the next frame: what is
   declared inside guards no claim and sets no `passthrough` for the fade. That is
   `bgame_ui_start_exit(id)`, the core's one write to an element after its declaration:
   one flag, one way, and only for an element that is still open, the innermost or one
   around it, a problem otherwise, so nothing reaches an element it is not inside of. A
-  close from outside any block has no open element to start, and its exit begins at the
-  next begin, a frame later; nothing in the game closes that way.
-  `bgame_ui_modal_closing()`, between begin and end only (a problem elsewhere), answers
-  whether the modal is leaving, from the close's own frame and whoever closed it, for
+  dismissal from outside any block has no open element to start, and its exit begins at the
+  next begin, a frame later; nothing in the game dismisses that way.
+  `bgame_ui_modal_is_being_dismissed()`, between begin and end only (a problem elsewhere), answers
+  whether the modal is leaving, from the dismissal's own frame and whoever dismissed it, for
   what is not input (the radial's pointer grab). A reader outside the block (the party
   panel during the slot pick) cannot ask, and gets a scene variable the coroutine sets
   at each close: derived from the query at the top of the block it would reach the HUD
