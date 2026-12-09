@@ -21,12 +21,14 @@
 #include <bhandle.h>
 #include <barena.h>
 #include <bhamt.h>
+#include <bseg.h>
 #include <bsfn.h>
 #include <bco.h>
 
 #undef BHANDLE_REALLOC
 
 #undef BARRAY_REALLOC
+#undef BSEG_REALLOC
 #define BENT_LOG BLOG_DEBUG
 #define BENT_ASSERT CF_ASSERT
 #include <bent.h>

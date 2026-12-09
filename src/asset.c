@@ -78,14 +78,6 @@ bgame_asset_lookup_type(const char* name) {
 	return bhash_is_valid(index) ? bgame_asset_registry.values[index] : NULL;
 }
 
-static bool
-bgame_str_eq(const void* lhs, const void* rhs, size_t size) {
-	const bgame_str_t* lhs_str = lhs;
-	const bgame_str_t* rhs_str = rhs;
-	return lhs_str->len == rhs_str->len
-		&& memcmp(lhs_str->chars, rhs_str->chars, lhs_str->len) == 0;
-}
-
 static bhash_hash_t
 bgame_asset_key_hash(const void* key, size_t size) {
 	const bgame_asset_key_t* asset_key = key;
@@ -97,7 +89,7 @@ bgame_asset_key_eq(const void* lhs, const void* rhs, size_t size) {
 	const bgame_asset_key_t* lhs_key = lhs;
 	const bgame_asset_key_t* rhs_key = rhs;
 	return lhs_key->type == rhs_key->type
-		&& bgame_str_eq(&lhs_key->path, &rhs_key->path, 0);
+		&& bgame_str_eq(lhs_key->path, rhs_key->path);
 }
 
 static inline bgame_str_t
