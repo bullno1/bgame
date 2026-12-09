@@ -650,6 +650,10 @@ bgame_ui_locale(void);
 #define bgame_ui_state_of(ID, TAG) \
 	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), &TAG))
 
+#define BUI_STATE(TYPE, NAME) \
+	static BUI_STATE_TAG(TYPE) NAME##_tag; \
+	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag)
+
 /**
  * Declare an inline element state
  *
@@ -678,8 +682,7 @@ bgame_ui_locale(void);
  *   the UI to animate the element exiting using the last recorded state.
  */
 #define BUI_STATE_WHEN(COND, TYPE, NAME) \
-	static BUI_STATE_TAG(TYPE) NAME##_tag; \
-	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag); \
+	BUI_STATE(TYPE, NAME); \
 	if (COND)
 
 /**

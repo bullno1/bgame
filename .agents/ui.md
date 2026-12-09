@@ -123,6 +123,19 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   declares in a composite's outlet is a record of the composite's element, which meets
   the composite's own only under the same tag. Outside any element it is the root's,
   whose id is 0.
+  `BUI_STATE` declares a state and its tag in one statement, the tag a static of the
+  block, for a state that one place declares and nothing else reads: no other code can
+  name the tag, so a state read by id (`bgame_ui_state_of`) or declared at two places
+  keeps a tag of its own (`BUI_STATE_TAG`). `BUI_STATE_WHEN` is the same with a
+  condition on the refresh. It is also what a function's static that holds an element's
+  UI state becomes: the static is one for every element the code declares and outlives
+  them all, where the state starts zeroed with its element and is dropped with it. The
+  game's reserve panel kept its pinned slot in such a static, which outlived the scene.
+  In a `static inline` function of a header the tag, and so the state, is one per unit.
+  Checked in the game over remote control: the pin held with its slot over hundreds of
+  frames and was dropped by each way of dismissing it, and the radial kept its
+  selection. Not tried: a sprite whose animation has more than one frame, the game
+  having none in its UI.
   What an element says about itself for someone else to read by its id is a state as
   well, assigned whole each frame (`*bgame_ui_state(tag) = value`) and read with
   `bgame_ui_state_of`. It had a pair of calls of its own (`bgame_ui_annotate`,

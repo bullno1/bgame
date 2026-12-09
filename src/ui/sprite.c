@@ -2,8 +2,6 @@
 #include <bgame/allocator/frame.h>
 #include <cute_sprite.h>
 
-static BUI_STATE_TAG(CF_Sprite) bgame_ui_sprite_tag;
-
 static void
 render_sprite(const bgame_ui_box_t* box, void* userdata) {
 	bgame_ui_sprite_config_t config = *(bgame_ui_sprite_config_t*)userdata;
@@ -58,7 +56,7 @@ bgame_ui_sprite(bgame_ui_sprite_config_t config) {
 
 struct CF_Sprite*
 bgame_ui_sprite_at_anim(const struct CF_Sprite* sprite, const char* animation) {
-	CF_Sprite* sprite_instance = bgame_ui_state(bgame_ui_sprite_tag);
+	BUI_STATE(CF_Sprite, sprite_instance);
 	animation = sintern(animation);
 	bool should_update = true;
 
