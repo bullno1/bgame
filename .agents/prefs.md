@@ -11,6 +11,9 @@
   `BGAME_PREF_STR` with its size, a fixed buffer, so the file never owns memory of the
   module. The types are `bool`, `int`, `unsigned` and `float`; another is a compile
   error, and so is a misspelled item, with an error that names the pasted identifier.
+  An item's kind is carried through the expansion as the item's own public name, never a
+  short token, so a macro such as `VAR` in a unit that includes the header cannot break a
+  section.
   Two sections of one name fail at link. A group's struct is tagged after its section
   and its name, so a section named the same way collides with it.
 - The file is sparse: a value at its default is not written, and one set back to it is
