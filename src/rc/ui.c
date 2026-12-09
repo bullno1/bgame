@@ -33,6 +33,8 @@ typedef struct {
 	float y;
 } rc_ui_aim_t;
 
+#define RC_JSON_MAX_DEPTH 5
+
 #define RC_HEX_ID(ID) bfmt((uint64_t)(ID), { .base = BFMT_BASE_HEX, .zero_pad = true, .layout.min_width = 16 })
 
 static void
@@ -89,6 +91,211 @@ bfmt_register_formatter(bgame_ui_rect_t, rc_format_rect, bfmt_no_options_t)
 #define RC_JSON_LOC(LOC) bfmt_with(rc_format_loc, (LOC), { 0 })
 #define RC_JSON_RECT(RECT) bfmt_with(rc_format_rect, (RECT), { 0 })
 
+typedef struct {
+	bfmt_ctx_t* ctx;
+	const char* keys[RC_JSON_MAX_DEPTH];
+	bool has_field[RC_JSON_MAX_DEPTH];
+	int depth;
+	int num_open;
+} rc_json_t;
+
+static void
+rc_json_begin(rc_json_t* json, const char* key) {
+	++json->depth;
+	json->keys[json->depth] = key;
+	json->has_field[json->depth] = false;
+}
+
+static void
+rc_json_key(rc_json_t* json, int depth, const char* key) {
+	bfmt_print(json->ctx, json->has_field[depth] ? "," : "", "\"", key, "\":");
+	json->has_field[depth] = true;
+}
+
+static void
+rc_json_field(rc_json_t* json, const char* key) {
+	for (; json->num_open < json->depth; ++json->num_open) {
+		rc_json_key(json, json->num_open, json->keys[json->num_open + 1]);
+		bfmt_print(json->ctx, "{");
+	}
+	rc_json_key(json, json->depth, key);
+}
+
+static void
+rc_json_end(rc_json_t* json) {
+	if (json->num_open == json->depth) {
+		bfmt_print(json->ctx, "}");
+		--json->num_open;
+	}
+	--json->depth;
+}
+
+static void
+rc_json_float(rc_json_t* json, const char* key, float value) {
+	if (value == 0.f) { return; }
+
+	rc_json_field(json, key);
+	bfmt_print(json->ctx, bfmt(value, { .style = BFMT_FLOAT_GENERAL }));
+}
+
+static void
+rc_json_v2(rc_json_t* json, const char* key, CF_V2 value) {
+	if (value.x == 0.f && value.y == 0.f) { return; }
+
+	rc_json_field(json, key);
+	bfmt_print(
+		json->ctx,
+		"[", bfmt(value.x, { .style = BFMT_FLOAT_GENERAL }),
+		",", bfmt(value.y, { .style = BFMT_FLOAT_GENERAL }),
+		"]"
+	);
+}
+
+static void
+rc_json_flag(rc_json_t* json, const char* key, bool value) {
+	if (!value) { return; }
+
+	rc_json_field(json, key);
+	bfmt_print(json->ctx, "true");
+}
+
+static void
+rc_json_enum(rc_json_t* json, const char* key, int value, const char* name) {
+	if (value == 0) { return; }
+
+	rc_json_field(json, key);
+	bfmt_print(json->ctx, RC_JSON_TEXT(name));
+}
+
+static void
+rc_json_sizing(rc_json_t* json, const char* key, const bgame_ui_sizing_t* sizing) {
+	rc_json_begin(json, key);
+	rc_json_enum(json, "basis", sizing->basis, bgame_ui_basis_name(sizing->basis));
+	rc_json_float(json, "value", sizing->value);
+	rc_json_float(json, "min", sizing->min);
+	rc_json_float(json, "max", sizing->max);
+	rc_json_float(json, "grow", sizing->grow);
+	rc_json_end(json);
+}
+
+static void
+rc_json_align2(rc_json_t* json, const char* key, bgame_ui_align2_t align) {
+	rc_json_begin(json, key);
+	rc_json_enum(json, "x", align.x, bgame_ui_align_name(align.x));
+	rc_json_enum(json, "y", align.y, bgame_ui_align_name(align.y));
+	rc_json_end(json);
+}
+
+static void
+rc_json_transform(rc_json_t* json, const char* key, const bgame_ui_transform_t* transform) {
+	rc_json_begin(json, key);
+	rc_json_v2(json, "offset", transform->offset);
+	rc_json_v2(json, "shrink", transform->shrink);
+	rc_json_float(json, "rotation", transform->rotation);
+	rc_json_float(json, "fade", transform->fade);
+	rc_json_v2(json, "pivot", transform->pivot);
+	rc_json_end(json);
+}
+
+static void
+rc_write_config(bfmt_ctx_t* ctx, const bgame_ui_element_config_t* config) {
+	rc_json_t json = { .ctx = ctx, .has_field = { true } };
+	rc_json_begin(&json, "config");
+
+	const bgame_ui_layout_t* layout = &config->layout;
+	rc_json_begin(&json, "layout");
+	rc_json_begin(&json, "sizing");
+	rc_json_sizing(&json, "width", &layout->sizing.width);
+	rc_json_sizing(&json, "height", &layout->sizing.height);
+	rc_json_end(&json);
+	rc_json_enum(&json, "direction", layout->direction, "top_to_bottom");
+	rc_json_begin(&json, "padding");
+	rc_json_float(&json, "left", layout->padding.left);
+	rc_json_float(&json, "right", layout->padding.right);
+	rc_json_float(&json, "top", layout->padding.top);
+	rc_json_float(&json, "bottom", layout->padding.bottom);
+	rc_json_end(&json);
+	rc_json_float(&json, "child_gap", layout->child_gap);
+	rc_json_align2(&json, "child_align", layout->child_align);
+	rc_json_float(&json, "aspect_ratio", layout->aspect_ratio);
+	rc_json_end(&json);
+
+	const bgame_ui_clip_t* clip = &config->clip;
+	rc_json_begin(&json, "clip");
+	rc_json_flag(&json, "horizontal", clip->horizontal);
+	rc_json_flag(&json, "vertical", clip->vertical);
+	rc_json_v2(&json, "offset", clip->offset);
+	rc_json_end(&json);
+
+	const bgame_ui_floating_t* floating = &config->floating;
+	rc_json_begin(&json, "floating");
+	rc_json_enum(&json, "attach", floating->attach, bgame_ui_attach_name(floating->attach));
+	if (floating->target != 0) {
+		rc_json_field(&json, "target");
+		bfmt_print(ctx, RC_JSON_ID(floating->target));
+	}
+	rc_json_begin(&json, "attach_points");
+	rc_json_align2(&json, "element", floating->attach_points.element);
+	rc_json_align2(&json, "target", floating->attach_points.target);
+	rc_json_end(&json);
+	rc_json_v2(&json, "offset", floating->offset);
+	if (floating->z != 0) {
+		rc_json_field(&json, "z");
+		bfmt_print(ctx, (int)floating->z);
+	}
+	rc_json_flag(&json, "passthrough", floating->passthrough);
+	rc_json_end(&json);
+
+	const bgame_ui_content_t* content = &config->content;
+	rc_json_begin(&json, "content");
+	rc_json_flag(&json, "draw", content->draw != NULL);
+	rc_json_flag(&json, "measure", content->measure != NULL);
+	rc_json_flag(&json, "userdata", content->userdata != NULL);
+	if (content->debug_name != NULL) {
+		rc_json_field(&json, "debug_name");
+		bfmt_print(ctx, RC_JSON_TEXT(content->debug_name));
+	}
+	rc_json_flag(&json, "describe", content->describe != NULL);
+	rc_json_end(&json);
+
+	const bgame_ui_focus_t* focus = &config->focus;
+	rc_json_begin(&json, "focus");
+	rc_json_enum(&json, "kind", focus->kind, focus->kind == BGAME_UI_FOCUS_GROUP ? "group" : "target");
+	if (focus->flags != 0) {
+		rc_json_field(&json, "flags");
+		bfmt_print(ctx, "[");
+		bool first = true;
+		for (size_t i = 0; i < sizeof(rc_focus_flag_names) / sizeof(rc_focus_flag_names[0]); ++i) {
+			if ((focus->flags & (UINT32_C(1) << i)) == 0) { continue; }
+
+			bfmt_print(ctx, first ? "" : ",", RC_JSON_TEXT(rc_focus_flag_names[i]));
+			first = false;
+		}
+		bfmt_print(ctx, "]");
+	}
+	if (focus->claims != 0) {
+		rc_json_field(&json, "claims");
+		bfmt_print(ctx, focus->claims);
+	}
+	rc_json_end(&json);
+
+	const bgame_ui_transition_t* transition = &config->transition;
+	rc_json_begin(&json, "transition");
+	rc_json_float(&json, "duration", transition->duration);
+	rc_json_flag(&json, "curve", transition->curve != NULL);
+	rc_json_transform(&json, "enter", &transition->enter);
+	rc_json_transform(&json, "exit", &transition->exit);
+	rc_json_flag(&json, "exiting", transition->exiting);
+	rc_json_end(&json);
+
+	rc_json_begin(&json, "transform");
+	rc_json_transform(&json, "value", &config->transform.value);
+	rc_json_flag(&json, "snap", config->transform.snap);
+	rc_json_end(&json);
+
+	rc_json_end(&json);
+}
+
 static bfmt_formatter(rc_ui_node_t, rc_format_node, bfmt_no_options_t) {
 	(void)options;
 	const bgame_ui_inspect_node_t* node = value.node;
@@ -106,28 +313,9 @@ static bfmt_formatter(rc_ui_node_t, rc_format_node, bfmt_no_options_t) {
 		",\"content\":", RC_JSON_RECT(node->content),
 		",\"clip\":", RC_JSON_RECT(node->clip)
 	);
-	const bgame_ui_element_config_t* decl = node->decl;
-	if (decl->focus.kind != BGAME_UI_FOCUS_NONE) {
-		bfmt_print(ctx, ",\"focus\":", decl->focus.kind == BGAME_UI_FOCUS_GROUP ? "\"group\"" : "\"target\"");
-	}
-	if (decl->focus.flags != 0) {
-		bfmt_print(ctx, ",\"flags\":[");
-		bool first = true;
-		for (size_t i = 0; i < sizeof(rc_focus_flag_names) / sizeof(rc_focus_flag_names[0]); ++i) {
-			if ((decl->focus.flags & (UINT32_C(1) << i)) == 0) { continue; }
-
-			bfmt_print(ctx, first ? "" : ",", RC_JSON_TEXT(rc_focus_flag_names[i]));
-			first = false;
-		}
-		bfmt_print(ctx, "]");
-	}
-	if (decl->focus.claims != 0) { bfmt_print(ctx, ",\"claims\":", decl->focus.claims); }
+	rc_write_config(ctx, node->decl);
 	if (node->transition != NULL && node->transition->phase != BGAME_UI_TRANSITION_IDLE) {
 		bfmt_print(ctx, ",\"transition\":", RC_JSON_TEXT(bgame_ui_transition_phase_name(node->transition->phase)));
-	}
-	if (decl->transition.exiting) { bfmt_print(ctx, ",\"exiting\":true"); }
-	if (decl->content.draw != NULL) {
-		bfmt_print(ctx, ",\"draws\":", RC_JSON_TEXT(decl->content.debug_name != NULL ? decl->content.debug_name : "draw"));
 	}
 	if (node->description != NULL) { bfmt_print(ctx, ",\"description\":", RC_JSON_TEXT(node->description)); }
 	if (node->id != 0 && node->id == value.focused) { bfmt_print(ctx, ",\"focused\":true"); }
@@ -172,7 +360,8 @@ rc_ui_tree(bgame_rc_call_t* call) {
 
 BGAME_RC_COMMAND(ui_tree,
 	.help = "ui_tree: the last finished UI tree, an array with an element a line in declaration order: "
-		"a parent comes before its descendants, boxes are [x, y, width, height] in UI units",
+		"a parent comes before its descendants, boxes are [x, y, width, height] in UI units, "
+		"config is the element's declaration whole, where a field left out is zero and a pointer is true when set",
 	.output = BGAME_RC_JSON,
 	.run = rc_ui_tree,
 );

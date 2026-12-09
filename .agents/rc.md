@@ -523,12 +523,22 @@
   at one scales by the window's size over the root's box, which is the UI's space
   stretched over the window. An id is written as sixteen hex digits in a string, a
   64-bit number being more than a JSON reader need keep. A field that says nothing is
-  left out; `rc_format_node` writes them all. An element also has what remote control
-  needs to drive it: its focus, the claims as a number, since the bits are the app's,
-  its transition, and `description`, what the content says of itself
-  (`ui-composites-inspector.md`). Every frame keeps it, so both dump commands answer at
-  once. Checked in the game: the dump parsed whole and line by line, and a click aimed
-  at the box of an element found by its name started a run.
+  left out; `rc_format_node` writes them all. An element has its declaration whole
+  under `config`, by the user's word: the dump had only what remote control drives an
+  element by (its focus, whether it draws, `exiting`), each at the top of the element,
+  and a check of a declared transform and floating z had to read them under a debugger.
+  Zero is left out there as well, an object with nothing left in it included, which is
+  why `rc_json_t` writes an object's key only when a field of it is written. A pointer
+  is `true` when set, an address saying nothing to a client, and the claims are a
+  number, since the bits are the app's. Beside its declaration an element has what the
+  library made of it: its boxes, the phase of its transition, and `description`, what
+  the content says of itself (`ui-composites-inspector.md`). What a transition has made
+  of the transform in a frame is not there, the inspect calls not having it, so an
+  opacity on screen is still read off a picture. Every frame keeps the tree, so both
+  dump commands answer at once. Checked in the game: the dump parsed whole and line by
+  line, a click aimed at the box of an element found by its name started a run, and an
+  element's declared offset and z were read frame by frame through a shake, its fade
+  and `exiting` as it left. Every kind of field was seen that way, not every field.
 - An element is named over the channel by its id as the dump writes it and by nothing
   else: there is no path syntax. A name is free text (the game has an element called
   `HP/MP`), so a path would need an escape, and a client could not hash one into an id
