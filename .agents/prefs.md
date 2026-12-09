@@ -1,9 +1,8 @@
 # Preferences
 
 - A preference is declared once, with its type and default, in a `BGAME_PREF_SECTION`:
-  the struct, its instance at the defaults, a copy of the defaults and the key table all
-  come from that one list, and `bgame_pref(name).field` is the variable itself, so a
-  field's address goes to dear imgui as is. A header declares and the unit that defines
+  the struct, its instances, a copy of the defaults and the key table all come from that
+  one list. A header declares and the unit that defines
   `BGAME_DEFINE_PREFS` before it defines, as for sounds; `BGAME_DEFINE_PREF_SECTION` in a
   `.c` is a section private to that unit. A section nested in one is a
   `BGAME_PREF_GROUP`, never a `BGAME_PREF_SECTION`, which is a real macro and would
@@ -16,19 +15,31 @@
   section.
   Two sections of one name fail at link. A group's struct is tagged after its section
   and its name, so a section named the same way collides with it.
+- A section has the values every reader sees and the committed values, equal when no
+  edit is in progress. `bgame_pref(name)` is a const view, so a write through it does not
+  compile; a write is an edit of `bgame_pref_edit(name)`, whose fields are the variables
+  themselves (a field's address goes to dear imgui as is), and a commit. A widget that
+  reports a change commits it at once; a settings screen commits or discards on leaving,
+  on every way out, since an abandoned edit stays what every reader sees. There is one
+  staging area per section, so two editors of one section commit each other's edits. A
+  reset only stages the defaults: outside an edit it is followed by a commit. Whether a
+  section has an edit compares key by key, never the bytes: a struct's padding and what
+  follows a string's terminator differ between equal values.
 - The file is sparse: a value at its default is not written, and one set back to it is
   removed with any group it leaves empty, so a default changed in the code reaches every
   player who never set the value. Nothing is written while everything is at its
   default. What the declarations do not know, a section or a key of another build, is
   kept. A value from the file is checked for its type and refused with a warning naming
   it, never for a range: a value that indexes something is checked by its reader. A
-  refused value leaves the variable at its default, so the next write drops it.
+  refused value leaves the value at its default, so the next write drops it.
 - The app opens the file after the user directory is mounted and closes it before the app
   is destroyed; the close and every reload flush. Between them a flush is the app's call,
   where a change is done (a settings screen or a debug window closing), never once a
-  frame, by the user's decision. A flush compares every section with the document and
-  writes only on a difference, so a plain assignment needs no call of its own. What
-  changed since the last flush is lost to a crash. A failed write is logged once until
+  frame, by the user's decision. A flush compares every section's committed values with
+  the document and writes only on a difference, so a commit needs no flush of its own.
+  An edit not committed is never written: it is lost at a reload, whose new module starts
+  from the committed values, and at the close. What was committed since the last flush is
+  lost to a crash. A failed write is logged once until
   one succeeds.
 - A section is not carried across a hot reload by remodule: bgame's before-reload hook
   flushes and its after-reload hook loads the new module's sections, which start from

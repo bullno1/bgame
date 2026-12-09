@@ -27,7 +27,9 @@ typedef struct {
 	const char* name;
 	const bgame_pref_key_t* keys;
 	void* value;
+	void* committed;
 	const void* defaults;
+	size_t size;
 } bgame_pref_section_t;
 
 void
@@ -39,33 +41,56 @@ bgame_pref_flush(void);
 void
 bgame_pref_close(void);
 
-#define bgame_pref(NAME) (BCONCAT(bgame_pref_, NAME))
+bool
+bgame_pref_section_changed(const bgame_pref_section_t* section);
+
+void
+bgame_pref_section_discard(const bgame_pref_section_t* section);
+
+void
+bgame_pref_section_reset(const bgame_pref_section_t* section);
+
+void
+bgame_pref_section_commit(const bgame_pref_section_t* section);
+
+#define bgame_pref(NAME) (*(const struct BCONCAT(bgame_pref_, NAME)*)&BCONCAT(bgame_pref__value_, NAME))
+#define bgame_pref_edit(NAME) (BCONCAT(bgame_pref__value_, NAME))
+#define bgame_pref_section(NAME) (&BCONCAT(bgame_pref__section_, NAME))
+#define bgame_pref_changed(NAME) bgame_pref_section_changed(bgame_pref_section(NAME))
+#define bgame_pref_discard(NAME) bgame_pref_section_discard(bgame_pref_section(NAME))
+#define bgame_pref_reset(NAME) bgame_pref_section_reset(bgame_pref_section(NAME))
+#define bgame_pref_commit(NAME) bgame_pref_section_commit(bgame_pref_section(NAME))
 
 #define BGAME_DECLARE_PREF_SECTION(NAME, ...) \
 	struct BCONCAT(bgame_pref_, NAME) { \
 		BGAME_PREF__EXPAND(BGAME_PREF__EACH(BGAME_PREF__FIELD_, BCONCAT(bgame_pref_, NAME), __VA_ARGS__)) \
 	}; \
-	extern struct BCONCAT(bgame_pref_, NAME) BCONCAT(bgame_pref_, NAME)
+	extern struct BCONCAT(bgame_pref_, NAME) BCONCAT(bgame_pref__value_, NAME); \
+	extern const bgame_pref_section_t BCONCAT(bgame_pref__section_, NAME)
 
 #define BGAME_DEFINE_PREF_SECTION(NAME, ...) \
 	BGAME_DECLARE_PREF_SECTION(NAME, __VA_ARGS__); \
 	static const struct BCONCAT(bgame_pref_, NAME) BCONCAT(bgame_pref__defaults_, NAME) = { \
 		BGAME_PREF__EXPAND(BGAME_PREF__EACH(BGAME_PREF__DEFAULT_, , __VA_ARGS__)) \
 	}; \
-	struct BCONCAT(bgame_pref_, NAME) BCONCAT(bgame_pref_, NAME) = { \
+	struct BCONCAT(bgame_pref_, NAME) BCONCAT(bgame_pref__value_, NAME) = { \
+		BGAME_PREF__EXPAND(BGAME_PREF__EACH(BGAME_PREF__DEFAULT_, , __VA_ARGS__)) \
+	}; \
+	static struct BCONCAT(bgame_pref_, NAME) BCONCAT(bgame_pref__committed_, NAME) = { \
 		BGAME_PREF__EXPAND(BGAME_PREF__EACH(BGAME_PREF__DEFAULT_, , __VA_ARGS__)) \
 	}; \
 	static const bgame_pref_key_t BCONCAT(bgame_pref__keys_, NAME)[] = { \
 		BGAME_PREF__EXPAND(BGAME_PREF__EACH(BGAME_PREF__KEY_, BCONCAT(bgame_pref_, NAME), __VA_ARGS__)) \
 		{ 0 } \
 	}; \
-	extern const bgame_pref_section_t BCONCAT(bgame_pref__section_, NAME); \
 	AUTOLIST_ADD_ENTRY(bgame__pref_section_list, NAME, BCONCAT(bgame_pref__section_, NAME)) \
 	const bgame_pref_section_t BCONCAT(bgame_pref__section_, NAME) = { \
 		.name = BSTRINGIFY(NAME), \
 		.keys = BCONCAT(bgame_pref__keys_, NAME), \
-		.value = &BCONCAT(bgame_pref_, NAME), \
+		.value = &BCONCAT(bgame_pref__value_, NAME), \
+		.committed = &BCONCAT(bgame_pref__committed_, NAME), \
 		.defaults = &BCONCAT(bgame_pref__defaults_, NAME), \
+		.size = sizeof(struct BCONCAT(bgame_pref_, NAME)), \
 	}
 
 #ifndef BGAME_DEFINE_PREFS

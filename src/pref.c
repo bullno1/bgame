@@ -114,27 +114,26 @@ bgame_pref_load_sections(void) {
 	CF_JVal root = cf_json_get_root(pref_state.doc);
 	BGAME_FOREACH_PREF_SECTION(section) {
 		CF_JVal jsection = cf_json_get(root, section->name);
-		if (jsection.id == 0) { continue; }
-
-		if (!cf_json_is_object(jsection)) {
+		if (jsection.id != 0 && !cf_json_is_object(jsection)) {
 			BFMT_WARN("Preference section ", section->name, " ignored: expected an object");
-			continue;
+		} else if (jsection.id != 0) {
+			bgame_pref_load_group(jsection, section->name, section->keys, section->committed);
 		}
-		bgame_pref_load_group(jsection, section->name, section->keys, section->value);
+		memcpy(section->value, section->committed, section->size);
 	}
 }
 
 static bool
-bgame_pref_is_default(const bgame_pref_key_t* key, const char* field, const char* default_field) {
+bgame_pref_equal(const bgame_pref_key_t* key, const char* a, const char* b) {
 	switch (key->type) {
-		case BGAME_PREF_BOOL: return *(const bool*)field == *(const bool*)default_field;
-		case BGAME_PREF_INT: return *(const int*)field == *(const int*)default_field;
-		case BGAME_PREF_UINT: return *(const unsigned*)field == *(const unsigned*)default_field;
-		case BGAME_PREF_FLOAT: return *(const float*)field == *(const float*)default_field;
-		case BGAME_PREF_STRING: return strcmp(field, default_field) == 0;
+		case BGAME_PREF_BOOL: return *(const bool*)a == *(const bool*)b;
+		case BGAME_PREF_INT: return *(const int*)a == *(const int*)b;
+		case BGAME_PREF_UINT: return *(const unsigned*)a == *(const unsigned*)b;
+		case BGAME_PREF_FLOAT: return *(const float*)a == *(const float*)b;
+		case BGAME_PREF_STRING: return strcmp(a, b) == 0;
 		case BGAME_PREF_GROUP:
 			for (const bgame_pref_key_t* child = key->keys; child->name != NULL; ++child) {
-				if (!bgame_pref_is_default(child, field + child->offset, default_field + child->offset)) {
+				if (!bgame_pref_equal(child, a + child->offset, b + child->offset)) {
 					return false;
 				}
 			}
@@ -181,7 +180,7 @@ static bool
 bgame_pref_sync_key(CF_JVal obj, const bgame_pref_key_t* key, const char* field, const char* default_field) {
 	CF_JDoc doc = pref_state.doc;
 	CF_JVal jvalue = cf_json_get(obj, key->name);
-	bool is_default = bgame_pref_is_default(key, field, default_field);
+	bool is_default = bgame_pref_equal(key, field, default_field);
 
 	if (key->type == BGAME_PREF_GROUP) {
 		if (jvalue.id != 0 && cf_json_is_object(jvalue)) {
@@ -237,7 +236,7 @@ bgame_pref_sync_sections(void) {
 			.type = BGAME_PREF_GROUP,
 			.keys = section->keys,
 		};
-		changed |= bgame_pref_sync_key(root, &key, section->value, section->defaults);
+		changed |= bgame_pref_sync_key(root, &key, section->committed, section->defaults);
 	}
 	return changed;
 }
@@ -304,6 +303,30 @@ bgame_pref_flush(void) {
 #ifdef __EMSCRIPTEN__
 	bgame_pref_persist();
 #endif
+}
+
+bool
+bgame_pref_section_changed(const bgame_pref_section_t* section) {
+	bgame_pref_key_t key = {
+		.type = BGAME_PREF_GROUP,
+		.keys = section->keys,
+	};
+	return !bgame_pref_equal(&key, section->value, section->committed);
+}
+
+void
+bgame_pref_section_discard(const bgame_pref_section_t* section) {
+	memcpy(section->value, section->committed, section->size);
+}
+
+void
+bgame_pref_section_reset(const bgame_pref_section_t* section) {
+	memcpy(section->value, section->defaults, section->size);
+}
+
+void
+bgame_pref_section_commit(const bgame_pref_section_t* section) {
+	memcpy(section->committed, section->value, section->size);
 }
 
 void
