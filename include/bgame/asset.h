@@ -66,6 +66,7 @@ typedef struct bgame_asset_type_s {
 	size_t size;
 	bgame_asset_load_fn_t load;
 	bgame_asset_unload_fn_t unload;
+	bool directory;
 } bgame_asset_type_t;
 
 typedef struct {

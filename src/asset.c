@@ -261,7 +261,9 @@ bgame_asset_load(
 		memcpy(watch_name + actual_path_len, basename, basename_len);
 		watch_name[watch_name_len] = '\0';
 
-		asset->watch = bresmon_watch(bundle->monitor, watch_name, bgame_asset_on_file_changed, asset);
+		asset->watch = type->directory
+			? bresmon_watch_dir(bundle->monitor, watch_name, bgame_asset_on_file_changed, asset)
+			: bresmon_watch(bundle->monitor, watch_name, bgame_asset_on_file_changed, asset);
 		if (asset->watch) {
 			BLOG_DEBUG("Watching %s", watch_name);
 		} else {
