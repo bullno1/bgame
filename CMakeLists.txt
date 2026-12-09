@@ -16,6 +16,7 @@ set(SOURCES
 	"src/scene.c"
 	"src/shader.c"
 	"src/metrics.c"
+	"src/pref.c"
 	"src/sound.c"
 	"src/sound/mix.c"
 	"src/asset.c"
