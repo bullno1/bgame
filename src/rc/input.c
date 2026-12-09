@@ -33,9 +33,19 @@ typedef struct {
 } rc_click_t;
 
 typedef struct {
+	int cf_button;
+	bool held;
+} rc_mouse_hold_t;
+
+typedef struct {
+	uint32_t cf_buttons;
+} rc_mouse_release_t;
+
+typedef struct {
 	SDL_Keymod mods;
 	float x;
 	float y;
+	SDL_MouseButtonFlags buttons;
 	bool keys[SDL_SCANCODE_COUNT];
 } rc_input_t;
 
@@ -315,6 +325,11 @@ rc_push_key(SDL_Scancode scancode, SDL_Keymod extra_mods, bool down) {
 
 static void
 rc_push_button(Uint8 button, bool down) {
+	if (down) {
+		rc_input.buttons |= SDL_BUTTON_MASK(button);
+	} else {
+		rc_input.buttons &= ~SDL_BUTTON_MASK(button);
+	}
 	SDL_Event event = {
 		.button = {
 			.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP,
@@ -690,6 +705,7 @@ bgame_rc_input_move_pointer(float x, float y) {
 		.motion = {
 			.type = SDL_EVENT_MOUSE_MOTION,
 			.windowID = rc_window_id(),
+			.state = rc_input.buttons,
 			.x = x,
 			.y = y,
 			.xrel = x - rc_input.x,
@@ -798,4 +814,208 @@ BGAME_RC_COMMAND(click,
 		"down and answer once it has seen it up. A button is the <name> of CF_MOUSE_BUTTON_<name> in "
 		"any case, left without one",
 	.run = rc_click,
+);
+
+static bool
+rc_parse_button(bgame_rc_call_t* call, int* button) {
+	const char* name = bgame_rc_args(call);
+	*button = CF_MOUSE_BUTTON_LEFT;
+	bool known = name[0] == '\0' || bgame_rc_input_find_name(
+		rc_button_names, sizeof(rc_button_names) / sizeof(rc_button_names[0]), sizeof(rc_button_prefix) - 1,
+		name, strlen(name),
+		button
+	);
+	if (!known || rc_sdl_button(*button) == 0) {
+		bgame_rc_err(call, "unknown button: ", name);
+		return false;
+	}
+	return true;
+}
+
+static rc_mouse_hold_t*
+rc_mouse_hold_of(bgame_rc_call_t* call) {
+	return bgame_rc_state(call, sizeof(rc_mouse_hold_t));
+}
+
+bco_static(void, rc_hold_button, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+	)
+	bco_yield_points(DOWN)
+	bco_begin
+
+	rc_push_button(rc_sdl_button(rc_mouse_hold_of(bco_arg(call))->cf_button), true);
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(DOWN) bco_wait_until(
+		cf_mouse_down((CF_MouseButton)rc_mouse_hold_of(bco_arg(call))->cf_button)
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	rc_mouse_hold_of(bco_arg(call))->held = cf_mouse_down((CF_MouseButton)rc_mouse_hold_of(bco_arg(call))->cf_button);
+	if (!rc_mouse_hold_of(bco_arg(call))->held) {
+		bgame_rc_err(bco_arg(call), "the app never saw the button down");
+	}
+
+	bco_end
+
+	if (!rc_mouse_hold_of(bco_arg(call))->held) {
+		rc_push_button(rc_sdl_button(rc_mouse_hold_of(bco_arg(call))->cf_button), false);
+	}
+}
+
+static bgame_rc_status_t
+rc_mouse_hold(bgame_rc_call_t* call) {
+	int button;
+	if (!rc_parse_button(call, &button)) { return BGAME_RC_ERR; }
+
+	*rc_mouse_hold_of(call) = (rc_mouse_hold_t){ .cf_button = button };
+	bgame_rc_spawn(call, rc_hold_button);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(mouse_hold,
+	.help = "mouse_hold [<button>]: press a mouse button at the pointer and keep it down until a "
+		"mouse_release, so that a pointer moved meanwhile drags; answer once the app has seen it down. A "
+		"button is as click takes one",
+	.run = rc_mouse_hold,
+);
+
+static rc_mouse_release_t*
+rc_mouse_release_of(bgame_rc_call_t* call) {
+	return bgame_rc_state(call, sizeof(rc_mouse_release_t));
+}
+
+static int
+rc_first_released_down(const rc_mouse_release_t* release) {
+	for (int button = 0; button < 32; ++button) {
+		if ((release->cf_buttons >> button & 1) != 0 && cf_mouse_down((CF_MouseButton)button)) { return button; }
+	}
+	return -1;
+}
+
+bco_static(void, rc_await_button_release, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+	)
+	bco_yield_points(UP)
+	bco_begin
+
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(UP) bco_wait_until(
+		rc_first_released_down(rc_mouse_release_of(bco_arg(call))) < 0
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	if (rc_first_released_down(rc_mouse_release_of(bco_arg(call))) >= 0) {
+		bgame_rc_err(bco_arg(call), "the app never saw the button released");
+	}
+
+	bco_end
+}
+
+static bgame_rc_status_t
+rc_mouse_release(bgame_rc_call_t* call) {
+	rc_mouse_release_t* release = rc_mouse_release_of(call);
+	if (bgame_rc_args(call)[0] == '\0') {
+		for (size_t i = 0; i < sizeof(rc_button_names) / sizeof(rc_button_names[0]); ++i) {
+			int button = rc_button_names[i].value;
+			Uint8 sdl_button = rc_sdl_button(button);
+			if (sdl_button == 0 || (rc_input.buttons & SDL_BUTTON_MASK(sdl_button)) == 0) { continue; }
+
+			release->cf_buttons |= UINT32_C(1) << button;
+			rc_push_button(sdl_button, false);
+		}
+	} else {
+		int button;
+		if (!rc_parse_button(call, &button)) { return BGAME_RC_ERR; }
+
+		Uint8 sdl_button = rc_sdl_button(button);
+		if ((rc_input.buttons & SDL_BUTTON_MASK(sdl_button)) != 0) {
+			release->cf_buttons |= UINT32_C(1) << button;
+			rc_push_button(sdl_button, false);
+		}
+	}
+
+	bgame_rc_spawn(call, rc_await_button_release);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(mouse_release,
+	.help = "mouse_release [<button>]: release a mouse button mouse_hold pressed, every held one without "
+		"an argument, and answer once the app has seen them up",
+	.run = rc_mouse_release,
+);
+
+static bool SDLCALL
+rc_scan_wheel(void* userdata, SDL_Event* event) {
+	bool* found = userdata;
+	if (event->type == SDL_EVENT_MOUSE_WHEEL && event->wheel.windowID == rc_window_id()) { *found = true; }
+	return true;
+}
+
+static bool
+rc_wheel_queued(void) {
+	bool found = false;
+	SDL_FilterEvents(rc_scan_wheel, &found);
+	return found;
+}
+
+bco_static(void, rc_turn_wheel, bgame_rc_call_t* call) {
+	bco_vars(
+		double deadline;
+	)
+	bco_yield_points(TAKEN)
+	bco_begin
+
+	bco_var(deadline) = bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) + BGAME_RC_INPUT_ACK_SECONDS;
+	bco_at(TAKEN) bco_wait_until(
+		!rc_wheel_queued()
+		|| bgame_rc_clock(bco_arg(call), BGAME_RC_CLOCK_SECONDS) >= bco_var(deadline)
+	);
+	if (rc_wheel_queued()) {
+		bgame_rc_err(bco_arg(call), "the app never took the wheel event");
+	}
+
+	bco_end
+}
+
+static bgame_rc_status_t
+rc_wheel(bgame_rc_call_t* call) {
+	const char* text = bgame_rc_args(call);
+	char* end;
+	float y = strtof(text, &end);
+	bool valid = end != text;
+	text = end;
+	float x = 0.f;
+	while (*text == ' ' || *text == '\t') { ++text; }
+	if (valid && *text != '\0') {
+		x = strtof(text, &end);
+		valid = end != text;
+		text = end;
+	}
+	valid = valid && *text == '\0';
+	if (!valid) { return bgame_rc_err(call, "usage: wheel <y> [<x>]"); }
+
+	SDL_Event event = {
+		.wheel = {
+			.type = SDL_EVENT_MOUSE_WHEEL,
+			.windowID = rc_window_id(),
+			.x = x,
+			.y = y,
+			.direction = SDL_MOUSEWHEEL_NORMAL,
+			.mouse_x = rc_input.x,
+			.mouse_y = rc_input.y,
+		},
+	};
+	if (!SDL_PushEvent(&event)) {
+		const char* error = SDL_GetError();
+		return bgame_rc_err(call, "SDL did not queue the wheel: ", error[0] != '\0' ? error : "an event filter dropped it");
+	}
+
+	bgame_rc_spawn(call, rc_turn_wheel);
+	return BGAME_RC_PENDING;
+}
+
+BGAME_RC_COMMAND(wheel,
+	.help = "wheel <y> [<x>]: turn the mouse wheel at the pointer, y positive away from the user and x "
+		"positive to the right, and answer once the app has taken the event",
+	.run = rc_wheel,
 );

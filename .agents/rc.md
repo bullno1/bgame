@@ -347,6 +347,13 @@
   press shorter than a step or one that falls whole inside a hitch: the cure for that is
   in CF, a pump per frame or a press edge that survives its release, and was not looked
   at.
+- A drag is `mouse_hold`, then `pointer` moves, then `mouse_release`, which wait for CF's
+  button state as `hold` and `release` do for keys; a motion pushed while a button is held
+  carries it in its state. A wheel turn leaves no state in CF to read back, since CF
+  clears the wheel each pump, so `wheel` answers once its event has left SDL's queue, as
+  `text_input` does. A pointer moved onto a spot and a wheel or a press sent in the same
+  update reach dear imgui before it has seen the pointer there: its `WantCaptureMouse` is
+  still the last frame's, so a script waits a render between the two.
 - Checked in the game with these commands alone, no preloaded library. Not tried:
   relative mouse mode (free look, the radial's grab).
 - Text is `text_input`: one pushed `SDL_EVENT_TEXT_INPUT` with the rest of the line,
