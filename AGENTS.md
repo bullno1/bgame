@@ -83,7 +83,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
   headers.
 - `.agents/app-scenes.md`: the app's setup in `main.c` (window, asset and user directory mounts,
   PhysFS write paths); writing a scene: `SCENE_VAR`, what `init` guards on a reinit, the reload
-  hooks, scene arguments, a switch against a push; anything that must survive a hot reload.
+  hooks, scene arguments, a switch against a push; a scene's coroutines and bgame's group of
+  them; anything that must survive a hot reload.
 - `.agents/text-i18n.md`: any text shown to the player: `bgame_print` and friends,
   `bgame_ui_text`, rich text and text styles, the text theme, translations and
   `cmd/linux/extract`.

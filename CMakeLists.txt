@@ -6,6 +6,7 @@ add_subdirectory(tools)
 
 set(SOURCES
 	"src/libs.c"
+	"src/bco.c"
 	"src/log.c"
 	"src/allocator.c"
 	"src/allocator/tracked.c"

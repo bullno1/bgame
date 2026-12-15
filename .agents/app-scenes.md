@@ -46,6 +46,17 @@
   wrapper, which is applied where a coroutine is spawned, to `BSFN` before the first
   include. A unit that gets the plain header first and bgame's later, through
   `<bgame/rc.h>` for one, fails on the wrapper's redefinition.
+- A scene's coroutine is spawned into bgame's group (`bgame_coros`, given in its spawn
+  options) and the scene has no reload hook for it: bgame's three bco hooks veto, begin
+  and end every member, and the app calls them beside the scenes' and rc's. The end is
+  the app's to call, before the scenes' `after_reload` and reinit so that no scene sees
+  a coroutine not yet ended, and is no `BGAME_AFTER_RELOAD` handler: those run before
+  bsfn is bound, and ending a coroutine calls it through its wrapper. The group links
+  through the members' own storage, so that storage is zeroed when first spawned into,
+  spawned into again only once the coroutine has terminated, and terminated before it is
+  freed or the pointer to it is zeroed with the scene's variables; a member left behind
+  in freed memory corrupts the next reload, not the change that left it. rc's
+  coroutines stay out of the group, since rc replies to each one a reload terminated.
 - `BGAME_SCOPE(enter, exit)` is a one-iteration loop keyed on `__LINE__`. Two on one line collide.
   Leave one early with `continue`, which runs the exit; `break` skips it. The same holds
   for `BUI`, whose close is the loop's increment: a `break` leaves the element open.
