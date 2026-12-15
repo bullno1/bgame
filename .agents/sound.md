@@ -20,6 +20,30 @@
   the play's arguments): for what the listener itself makes. A placed voice is mixed again
   on every update, and one at the listener's position has no direction, so the first small
   move of the listener, a camera shake, pans it hard to a side and back.
+- The pan law is bgame's, not CF's. `bgame_sound_mix` answers with the gain of each
+  channel, the falloff in it: an unplaced sound has both at 1, the clip as its file has
+  it, and a placed one keeps its near side and lowers the far one by the pan's width. That
+  is a balance, the law for a stereo clip and miniaudio's default. A mono clip loses up to
+  3 dB of its power at the side by it; constant power for a mono clip, as FMOD and Web
+  Audio have it, is the law to add here, by the clip's channel count, when a placed mono
+  sound shows the loss. CF takes the two gains as a volume and a pan
+  (`bgame_sound_mix_to_cf`): its voice pan is linear, the left at `volume * (1 - pan)` and
+  the right at `volume * pan`, as its header states, so every pair of gains has its volume
+  and pan, and an unplaced sound is a volume of 2 at the center. Nothing caps that volume:
+  a gain above 0 dB plays louder than the clip's file. It was capped at 1 at first, which
+  made a positive gain do nothing on a sound already at full volume. CF's mixer has no
+  limiter and saturates at 16 bits, so the headroom is the game's to leave, in its clips,
+  gains and bus volumes. CF's global pan was linear as well, a second half at the center
+  for every voice and for music with nothing gained by it: it is a balance now
+  (`cs_global_pan_gain` of cute_sound) and music plays at its file's level. A centered
+  voice was a quarter of its file before all this, so a level set by ear then is 12 dB
+  too high now. Making CF's voice pan a balance too was tried and taken back, by the
+  user's word: the linear pan is a law CF's users may count on, and the law of a placed
+  sound belongs with its placement. Checked from recordings (the last point): cute_sound
+  alone in a driver with test tones, for pans and global pans at and off the center, a
+  mono and a stereo clip, the volumes and pans bgame sends, and music; in a game an
+  unplaced sound at the samples of its file, the same with a gain of 3 dB set from a
+  debugger, and a placed stereo one in line with the listener and on each side.
 - Sounds and buses are registrations like kinds, walked with `BGAME_FOREACH_DEFINED_SOUND`
   and `BGAME_FOREACH_DEFINED_SOUND_BUS` (the F12 panel, a settings screen). bgame keeps the
   bus volumes, the per-sound cooldown state and the live voices in one persisted state

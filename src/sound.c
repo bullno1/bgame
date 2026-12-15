@@ -161,9 +161,9 @@ apply_voice(const bgame_sound_voice_t* voice) {
 	bgame_sound_mix_t mix = bgame_sound_mix(
 		voice->min_distance, voice->max_distance, s->listener, voice->pos
 	);
-	float volume = voice->gain * mix.volume * s->buses[voice->bus].volume;
-	cf_sound_set_volume(voice->sound, fminf(volume, 1.f));
-	cf_sound_set_pan(voice->sound, mix.pan);
+	bgame_sound_cf_mix_t cf_mix = bgame_sound_mix_to_cf(mix, voice->gain * s->buses[voice->bus].volume);
+	cf_sound_set_volume(voice->sound, cf_mix.volume);
+	cf_sound_set_pan(voice->sound, cf_mix.pan);
 }
 
 static float
@@ -211,12 +211,13 @@ bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play) {
 	float max_distance = play.unplaced ? 0.f : def->max_distance;
 	bool spatial = max_distance > min_distance;
 	bgame_sound_mix_t mix = bgame_sound_mix(min_distance, max_distance, s->listener, play.pos);
-	if (spatial && mix.volume <= 0.f) { return none; }
+	if (spatial && mix.left <= 0.f && mix.right <= 0.f) { return none; }
 
 	float gain = bgame_sound_db_to_gain(def->gain_db + play.gain_db + jitter(def->gain_jitter_db));
 	CF_SoundParams params = cf_sound_params_defaults();
-	params.volume = fminf(gain * mix.volume * s->buses[def->bus->index].volume, 1.f);
-	params.pan = mix.pan;
+	bgame_sound_cf_mix_t cf_mix = bgame_sound_mix_to_cf(mix, gain * s->buses[def->bus->index].volume);
+	params.volume = cf_mix.volume;
+	params.pan = cf_mix.pan;
 	params.pitch = bgame_sound_semitones_to_pitch(play.pitch + jitter(def->pitch_jitter));
 
 	CF_Sound sound = cf_play_sound(*audio, params);

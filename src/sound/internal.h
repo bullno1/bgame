@@ -8,11 +8,15 @@
 #	define BGAME_SOUND_PAN_WIDTH 0.7f
 #endif
 
-/*! How a placed sound reaches the listener: a falloff in [0, 1] and a pan in [0, 1] */
+typedef struct {
+	float left;
+	float right;
+} bgame_sound_mix_t;
+
 typedef struct {
 	float volume;
 	float pan;
-} bgame_sound_mix_t;
+} bgame_sound_cf_mix_t;
 
 /*!
  * Falloff and pan of a source against a listener, pure.
@@ -25,6 +29,9 @@ bgame_sound_mix(
 	bgame_sound_listener_t listener,
 	CF_V3 pos
 );
+
+bgame_sound_cf_mix_t
+bgame_sound_mix_to_cf(bgame_sound_mix_t mix, float gain);
 
 float
 bgame_sound_db_to_gain(float db);
