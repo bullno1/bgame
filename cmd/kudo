@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import tomllib
 import urllib.error
 import urllib.parse
@@ -29,6 +30,9 @@ EXIT_USAGE = 2
 CONFIG_NAME = "kudo.toml"
 SOURCE_NAME = "SOURCE.toml"
 LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING", "LICENCE")
+REFUSED_SUFFIXES = (".rar", ".7z", ".tar", ".tgz", ".tbz2", ".txz",
+                    ".gz", ".bz2", ".xz", ".zst")
+DOWNLOAD_KEYS = {"file", "hash", "url", "archive_url", "into", "acquired"}
 
 
 class KudoError(Exception):
@@ -141,10 +145,66 @@ def rewrite_manifest(cfg: Config, entries: list[Entry]) -> None:
 
 
 @dataclass
+class Download:
+    file: str
+    hash: str = ""
+    url: str = ""
+    archive_url: str = ""
+    into: str = ""
+    acquired: str = ""
+    unknown: list[str] = field(default_factory=list)
+
+    @property
+    def is_zip(self) -> bool:
+        return self.file.lower().endswith(".zip")
+
+    def to_toml(self) -> str:
+        lines = ["[[download]]",
+                 f"file = {toml_str(self.file)}",
+                 f"hash = {toml_str(self.hash)}"]
+        if self.url:
+            lines.append(f"url = {toml_str(self.url)}")
+        if self.archive_url:
+            lines.append(f"archive_url = {toml_str(self.archive_url)}")
+        else:
+            lines.append("# archive_url = \"https://...\"   # direct link, for 'kudo fetch'")
+        if self.into:
+            lines.append(f"into = {toml_str(self.into)}")
+        lines.append(f"acquired = {toml_str(self.acquired)}")
+        return "\n".join(lines) + "\n"
+
+
+@dataclass
 class Pack:
     name: str
     dir: Path
     meta: dict
+
+    @property
+    def downloads(self) -> list[Download]:
+        out: list[Download] = []
+        if self.meta.get("archive"):
+            out.append(Download(
+                file=str(self.meta["archive"]),
+                hash=str(self.meta.get("archive_hash", "")),
+                url=str(self.meta.get("url", "")),
+                archive_url=str(self.meta.get("archive_url", "")),
+                acquired=str(self.meta.get("acquired", "")),
+            ))
+        for raw in self.meta.get("download", []):
+            out.append(Download(
+                file=str(raw.get("file", "")),
+                hash=str(raw.get("hash", "")),
+                url=str(raw.get("url", "")),
+                archive_url=str(raw.get("archive_url", "")),
+                into=str(raw.get("into", "")),
+                acquired=str(raw.get("acquired", "")),
+                unknown=sorted(set(raw) - DOWNLOAD_KEYS),
+            ))
+        return out
+
+    def page_of(self, d: Download) -> str:
+        return d.url or str(self.meta.get("url", "")) or "the source page"
 
     @property
     def has_license(self) -> bool:
@@ -170,7 +230,13 @@ def load_pack(cfg: Config, name: str) -> Pack | None:
     src = d / SOURCE_NAME
     if src.is_file():
         with src.open("rb") as fh:
-            meta = tomllib.load(fh)
+            try:
+                meta = tomllib.load(fh)
+            except tomllib.TOMLDecodeError as exc:
+                raise KudoError(f"{src}: invalid TOML: {exc}") from None
+    downloads = meta.get("download", [])
+    if not isinstance(downloads, list) or not all(isinstance(t, dict) for t in downloads):
+        raise KudoError(f"{src}: 'download' must be a list of [[download]] tables")
     return Pack(name=name, dir=d, meta=meta)
 
 
@@ -257,12 +323,87 @@ def extract_pack(zip_path: Path, dest: Path) -> None:
         inner.rmdir()
 
 
-def archive_for(cfg: Config, pack: Pack) -> tuple[Path | None, str]:
-    """The pack's archived zip and its recorded hash, if it declared one."""
-    name = pack.meta.get("archive")
-    if not name:
-        return None, ""
-    return cfg.archive_dir / str(name), str(pack.meta.get("archive_hash", ""))
+def safe_rel(value: str, what: str) -> Path:
+    p = Path(value)
+    if not value or p.is_absolute() or ".." in p.parts:
+        raise KudoError(f"{what} must be a relative path that stays inside its "
+                        f"directory, got {toml_str(value)}")
+    return p
+
+
+def archive_path(cfg: Config, d: Download) -> Path:
+    return cfg.archive_dir / safe_rel(d.file, "a download's file")
+
+
+def import_kind(src: Path) -> str:
+    if src.is_dir():
+        return "dir"
+    name = src.name.lower()
+    if name.endswith(".zip"):
+        if not zipfile.is_zipfile(src):
+            raise KudoError(f"{src} is named .zip but is not a zip archive")
+        return "zip"
+    for suffix in REFUSED_SUFFIXES:
+        if name.endswith(suffix):
+            raise KudoError(f"{src}: kudo cannot unpack {suffix} archives. Repack it "
+                            "as a zip, or extract it and import the folder")
+    return "file"
+
+
+def stage(src: Path, kind: str, dest: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    if kind == "zip":
+        extract_pack(src, dest)
+    elif kind == "dir":
+        shutil.copytree(src, dest, dirs_exist_ok=True)
+    else:
+        shutil.copy2(src, dest / src.name)
+
+
+def merge_into(staged: Path, dest: Path, what: str) -> None:
+    clashes = sorted(c.name for c in staged.iterdir()
+                     if (dest / c.name).exists() or (dest / c.name).is_symlink())
+    if clashes:
+        raise KudoError(f"{what}: {', '.join(clashes)} already in the pack")
+    dest.mkdir(parents=True, exist_ok=True)
+    for child in list(staged.iterdir()):
+        child.rename(dest / child.name)
+
+
+def plan_archive(cfg: Config, pack_name: str, src: Path) -> tuple[str, str, bool]:
+    rel = f"{pack_name}/{src.name}"
+    target = cfg.archive_dir / rel
+    digest = hash_file(src)
+    if target.exists():
+        if hash_file(target) != digest:
+            raise KudoError(f"{rel_to_root(cfg, target)} already exists and differs "
+                            f"from {src}; move it away or rename the download")
+        return rel, digest, False
+    return rel, digest, True
+
+
+def store_archive(cfg: Config, src: Path, rel: str) -> None:
+    target = cfg.archive_dir / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    shutil.copy2(src, part)
+    part.replace(target)
+
+
+def build_pack(cfg: Config, pack: Pack, work: Path) -> Path:
+    staging = work / "pack"
+    staging.mkdir()
+    for i, d in enumerate(pack.downloads):
+        scratch = work / f"download-{i}"
+        stage(archive_path(cfg, d), "zip" if d.is_zip else "file", scratch)
+        target = staging / safe_rel(d.into, "a download's into") if d.into else staging
+        merge_into(scratch, target, d.file)
+    return staging
+
+
+def work_dir(cfg: Config) -> tempfile.TemporaryDirectory:
+    cfg.vendor_dir.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(prefix=".kudo-", dir=cfg.vendor_dir)
 
 
 def hash_file(path: Path) -> str:
@@ -390,22 +531,36 @@ def run_checks(cfg: Config, entries: list[Entry], deep: bool = False
             issues.append(Issue("warn", "no-license-file", f"{cfg.vendor}/{name}",
                                 "pack has no LICENSE file"))
 
-        arc, arc_hash = archive_for(cfg, pack)
-        if arc is None:
-            if pack.meta:
-                issues.append(Issue("warn", "no-archive", f"{cfg.vendor}/{name}",
-                                    "no original zip recorded; 'kudo restore' "
-                                    "cannot rebuild this pack"))
-        elif not arc.is_file():
-            how = ("run 'kudo fetch'" if pack.meta.get("archive_url")
-                   else f"no archive_url recorded, so re-download it by hand from "
-                        f"{pack.meta.get('url', 'the source page')}")
-            issues.append(Issue("warn", "archive-missing", rel_to_root(cfg, arc),
-                                f"recorded archive is absent (gitignored?); {how}"))
-        elif deep and arc_hash and hash_file(arc) != arc_hash:
-            issues.append(Issue("error", "archive-corrupt", rel_to_root(cfg, arc),
-                                "archive does not match the hash recorded at "
-                                "import; it was replaced or has rotted"))
+        downloads = pack.downloads
+        if not downloads and pack.meta:
+            issues.append(Issue("warn", "no-archive", f"{cfg.vendor}/{name}",
+                                "no original download recorded; 'kudo restore' "
+                                "cannot rebuild this pack"))
+        for d in downloads:
+            where = f"{cfg.vendor}/{name}/{SOURCE_NAME}"
+            if d.unknown:
+                issues.append(Issue("error", "bad-download", where,
+                                    f"unknown key(s) in the [[download]] of "
+                                    f"{toml_str(d.file)}: {', '.join(d.unknown)}. A key "
+                                    "below a [[download]] header belongs to that "
+                                    "download; move pack keys above the first one"))
+            try:
+                arc = archive_path(cfg, d)
+                if d.into:
+                    safe_rel(d.into, "a download's into")
+            except KudoError as exc:
+                issues.append(Issue("error", "bad-download", where, str(exc)))
+                continue
+            if not arc.is_file():
+                how = ("run 'kudo fetch'" if d.archive_url
+                       else f"no archive_url recorded, so re-download it by hand from "
+                            f"{pack.page_of(d)}")
+                issues.append(Issue("warn", "archive-missing", rel_to_root(cfg, arc),
+                                    f"recorded archive is absent (gitignored?); {how}"))
+            elif deep and d.hash and hash_file(arc) != d.hash:
+                issues.append(Issue("error", "archive-corrupt", rel_to_root(cfg, arc),
+                                    "archive does not match the hash recorded at "
+                                    "import; it was replaced or has rotted"))
         if not used and not keep:
             issues.append(Issue("warn", "unused-pack", f"{cfg.vendor}/{name}",
                                 "no assets come from it; safe to delete, or set "
@@ -480,8 +635,8 @@ vendor = "kudo/vendor"
 # Which of your files come from which pack, one line per file.
 manifest = "kudo/manifest.jsonl"
 
-# Original zips, kept for provenance. Gitignore these if they get large;
-# they are compressed duplicates of what is already in vendor/.
+# Original downloads, zips or single files, kept for provenance. Gitignore
+# these if they get large; they duplicate what is already in vendor/.
 archive = "kudo/archive"
 
 # Directories kudo audits in YOUR project. Files here that are not in the
@@ -504,10 +659,10 @@ url = {url}
 license = {license}          # SPDX identifier, or LicenseRef-custom
 acquired = {acquired}
 version = {version}
-{extra}\
 {require_note}
 # attribution = "Kenney (kenney.nl)"   # if the author asks for exact wording
 # keep = true                          # hold an unused pack without nagging
+{extra}\
 """
 
 REQUIRE_NOTE_ON = (
@@ -553,7 +708,7 @@ def cmd_init(args) -> int:
     print(f"initialized kudo in {root}")
     print(f"  {CONFIG_NAME}")
     print(f"  {cfg.vendor}/       downloaded packs, never edited")
-    print(f"  {cfg.archive}/      original zips")
+    print(f"  {cfg.archive}/      original downloads")
     print(f"  {cfg.manifest}   which of your files come from which pack")
     print(f"  {'/, '.join(cfg.roots)}/             where your assets live")
     return EXIT_OK
@@ -564,57 +719,124 @@ def cmd_import(args) -> int:
     src = Path(args.path)
     if not src.exists():
         raise KudoError(f"{src} does not exist")
+    kind = import_kind(src)
+    if args.append:
+        return import_append(cfg, args, src, kind)
+
     name = args.name or src.stem
+    if Path(name).name != name or name.startswith("."):
+        raise KudoError(f"not a pack name: {name}")
     dest = cfg.vendor_dir / name
     if dest.exists():
-        raise KudoError(f"vendor pack '{name}' already exists")
+        raise KudoError(f"vendor pack '{name}' already exists; pass --append to "
+                        "add this download to it")
 
-    dest.mkdir(parents=True)
-    archived = ""
-    archived_hash = ""
-    if src.is_dir():
-        shutil.copytree(src, dest, dirs_exist_ok=True)
-    else:
-        extract_pack(src, dest)
-        if not args.no_archive:
-            cfg.archive_dir.mkdir(parents=True, exist_ok=True)
-            target = cfg.archive_dir / src.name
-            shutil.copy2(src, target)
-            archived = src.name
-            archived_hash = hash_file(target)
-
-    extra = ""
-    if archived:
-        extra = (f"archive = {toml_str(archived)}\n"
-                 f"archive_hash = {toml_str(archived_hash)}\n")
-        if args.archive_url:
-            extra += f"archive_url = {toml_str(args.archive_url)}\n"
-        else:
-            extra += ("# archive_url = \"https://...\"   # direct zip link, for "
-                      "'kudo fetch'\n")
+    today = date.today().isoformat()
+    download: Download | None = None
+    need_copy = False
+    if kind != "dir" and not args.no_archive:
+        rel, digest, need_copy = plan_archive(cfg, name, src)
+        download = Download(file=rel, hash=digest, url=args.url or "",
+                            archive_url=args.archive_url or "", acquired=today)
 
     require_note = license_requires_note(args.license or "")
-    (dest / SOURCE_NAME).write_text(SOURCE_TEMPLATE.format(
-        name=toml_str(args.title or name),
-        author=toml_str(args.author or "FIXME"),
-        url=toml_str(args.url or "FIXME"),
-        license=toml_str(args.license or "FIXME"),
-        acquired=toml_str(date.today().isoformat()),
-        version=toml_str(args.pack_version or ""),
-        extra=extra,
-        require_note=REQUIRE_NOTE_ON if require_note else REQUIRE_NOTE_OFF,
-    ), encoding="utf-8")
+    with work_dir(cfg) as work:
+        staging = Path(work) / "pack"
+        stage(src, kind, staging)
+        (staging / SOURCE_NAME).write_text(SOURCE_TEMPLATE.format(
+            name=toml_str(args.title or name),
+            author=toml_str(args.author or "FIXME"),
+            url=toml_str(args.url or "FIXME"),
+            license=toml_str(args.license or "FIXME"),
+            acquired=toml_str(today),
+            version=toml_str(args.pack_version or ""),
+            extra=("\n" + download.to_toml()) if download else "",
+            require_note=REQUIRE_NOTE_ON if require_note else REQUIRE_NOTE_OFF,
+        ), encoding="utf-8")
+        if need_copy:
+            store_archive(cfg, src, download.file)
+        staging.rename(dest)
 
     count = len(pack_files(load_pack(cfg, name)))
     print(f"imported {count} files into {cfg.vendor}/{name}/")
-    if archived:
-        print(f"archived original to {cfg.archive}/{archived}")
+    if download:
+        print(f"archived original to {cfg.archive}/{download.file}")
     if require_note:
         print(f"{args.license} asks to indicate changes: require_note = true, so "
               "every asset from this pack needs a --note")
     if not (args.author and args.url and args.license):
         print(f"\nFill in {cfg.vendor}/{name}/{SOURCE_NAME} now, while you still")
-        print("have the download page open. Add the LICENSE file if the zip lacked one.")
+        print("have the download page open. Add the LICENSE file if the download "
+              "lacked one.")
+    return EXIT_OK
+
+
+def import_append(cfg: Config, args, src: Path, kind: str) -> int:
+    if not args.name:
+        raise KudoError("--append needs the name of the pack to add to")
+    pack = resolve_pack(cfg, args.name)
+    pack_level = [f"--{opt.replace('_', '-')}"
+                  for opt in ("title", "author", "license", "pack_version")
+                  if getattr(args, opt)]
+    if pack_level:
+        raise KudoError(f"{', '.join(pack_level)} describe the whole pack; edit "
+                        f"{cfg.vendor}/{pack.name}/{SOURCE_NAME} instead")
+
+    into = "" if kind == "file" else (src.stem if kind == "zip" else src.name)
+    taken = pack.dir / (into or src.name)
+    if taken.exists() or taken.is_symlink():
+        raise KudoError(f"{cfg.vendor}/{pack.name}/{into or src.name} already exists; "
+                        "rename the download to add it beside")
+
+    download: Download | None = None
+    need_copy = False
+    if kind != "dir" and not args.no_archive:
+        rel, digest, need_copy = plan_archive(cfg, pack.name, src)
+        if any(d.file == rel for d in pack.downloads):
+            raise KudoError(f"{rel} is already a download of {pack.name}")
+        download = Download(file=rel, hash=digest, url=args.url or "",
+                            archive_url=args.archive_url or "", into=into,
+                            acquired=date.today().isoformat())
+
+    source = pack.dir / SOURCE_NAME
+    text = ""
+    if download:
+        text = source.read_text(encoding="utf-8") if source.is_file() else ""
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += "\n" + download.to_toml()
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise KudoError(f"{source} would not parse with the download added: "
+                            f"{exc}") from None
+
+    with work_dir(cfg) as work:
+        staged = Path(work) / "download"
+        stage(src, kind, staged)
+        count = sum(1 for p in staged.rglob("*") if p.is_file())
+        if need_copy:
+            store_archive(cfg, src, download.file)
+        merge_into(staged, pack.dir / into if into else pack.dir, src.name)
+    if download:
+        tmp = source.with_name(SOURCE_NAME + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(source)
+
+    print(f"added {count} files to {cfg.vendor}/{pack.name}/{into + '/' if into else ''}")
+    if download:
+        print(f"archived original to {cfg.archive}/{download.file}")
+        if not download.url:
+            print(f"no --url: add the page of this download to its [[download]] in "
+                  f"{SOURCE_NAME}, so 'kudo fetch' can say where to get it")
+    pack_url = str(pack.meta.get("url", ""))
+    pages = {str(t.get("url", "")) for t in pack.meta.get("download", [])}
+    if download:
+        pages.add(download.url)
+    if pack_url and pack_url in pages:
+        print(f"url in {cfg.vendor}/{pack.name}/{SOURCE_NAME} is the page of one "
+              f"download ({pack_url}). Now that the pack holds several, set it to "
+              "the author's page")
     return EXIT_OK
 
 
@@ -790,56 +1012,61 @@ def cmd_fetch(args) -> int:
         packs = [by_name[n] for n in args.packs]
 
     fetched: list[Pack] = []
-    manual: list[Pack] = []
+    manual: list[tuple[Pack, Download, Path]] = []
     problems = 0
 
     for pack in packs:
-        arc, arc_hash = archive_for(cfg, pack)
-        url = pack.meta.get("archive_url")
+        got = False
+        for d in pack.downloads:
+            try:
+                target = archive_path(cfg, d)
+            except KudoError as exc:
+                print(f"error: {pack.name}: {exc}", file=sys.stderr)
+                problems += 1
+                continue
 
-        if arc is not None and arc.is_file() and not args.force:
-            continue  # already have it
+            if target.is_file() and not args.force:
+                continue  # already have it
 
-        if not url:
-            manual.append(pack)
-            continue
+            if not d.archive_url:
+                if not target.is_file():
+                    manual.append((pack, d, target))
+                continue
 
-        name = str(pack.meta.get("archive") or Path(urllib.parse.urlparse(url).path).name)
-        if not name:
-            print(f"error: {pack.name}: cannot derive a filename from {url}",
-                  file=sys.stderr)
-            problems += 1
-            continue
-        target = cfg.archive_dir / name
+            print(f"fetching {pack.name}: {d.file} <- {d.archive_url}")
+            try:
+                size = download(d.archive_url, target, timeout=args.timeout)
+            except KudoError as exc:
+                print(f"error: {pack.name}: {exc}", file=sys.stderr)
+                problems += 1
+                continue
 
-        print(f"fetching {pack.name} <- {url}")
-        try:
-            size = download(str(url), target, timeout=args.timeout)
-        except KudoError as exc:
-            print(f"error: {pack.name}: {exc}", file=sys.stderr)
-            problems += 1
-            continue
+            actual = hash_file(target)
+            if d.hash and actual != d.hash:
+                target.unlink()
+                print(f"error: {pack.name}: {d.file} does not match the hash in "
+                      f"{SOURCE_NAME}; discarded", file=sys.stderr)
+                problems += 1
+                continue
+            if not d.hash:
+                print(f"  warning: no hash recorded for {d.file}; nothing verified "
+                      f"this download. Record {toml_str(actual)} in {SOURCE_NAME}")
+            print(f"  {human_bytes(size)} -> {rel_to_root(cfg, target)}")
+            got = True
+        if got:
+            fetched.append(pack)
 
-        actual = hash_file(target)
-        if arc_hash and actual != arc_hash:
-            target.unlink()
-            print(f"error: {pack.name}: downloaded file does not match the hash in "
-                  f"{SOURCE_NAME}; discarded", file=sys.stderr)
-            problems += 1
-            continue
-        if not arc_hash:
-            print(f"  warning: no archive_hash recorded; nothing verified this "
-                  f"download. Add archive_hash = {toml_str(actual)}")
-        print(f"  {human_bytes(size)} -> {cfg.archive}/{name}")
-        fetched.append(pack)
-
-    for pack in manual:
-        page = pack.meta.get("url", "(no url recorded)")
-        print(f"{pack.name}: no archive_url. Download it from {page} and put the "
-              f"zip in {cfg.archive}/", file=sys.stderr)
+    for pack, d, target in manual:
+        print(f"{pack.name}: no archive_url for {d.file}. Download it from "
+              f"{pack.page_of(d)} and put it at {rel_to_root(cfg, target)}",
+              file=sys.stderr)
 
     if args.restore:
         for pack in fetched:
+            if any(not archive_path(cfg, d).is_file() for d in pack.downloads):
+                print(f"\n{pack.name}: not restored, some of its downloads are "
+                      "still missing", file=sys.stderr)
+                continue
             print()
             cmd_restore(argparse.Namespace(pack=pack.name, force=False, dry_run=False))
 
@@ -855,38 +1082,57 @@ def cmd_restore(args) -> int:
     if pack is None:
         raise KudoError(f"no such vendor pack: {args.pack}")
 
-    arc, arc_hash = archive_for(cfg, pack)
-    if arc is None:
+    downloads = pack.downloads
+    if not downloads:
         raise KudoError(
-            f"{args.pack} has no 'archive' in its {SOURCE_NAME}; there is "
+            f"{args.pack} has no download recorded in its {SOURCE_NAME}; there is "
             "nothing to restore from. Re-download and 'kudo import' it."
         )
-    if not arc.is_file():
-        raise KudoError(f"archived zip is missing: {rel_to_root(cfg, arc)}")
-    if arc_hash:
-        actual = hash_file(arc)
-        if actual != arc_hash and not args.force:
+    archives = [archive_path(cfg, d) for d in downloads]
+    missing = [rel_to_root(cfg, a) for a in archives if not a.is_file()]
+    if missing:
+        raise KudoError(f"archived download(s) missing: {', '.join(missing)}")
+    for d, arc in zip(downloads, archives):
+        if d.hash and hash_file(arc) != d.hash and not args.force:
             raise KudoError(
                 f"{rel_to_root(cfg, arc)} does not match the hash recorded at "
                 "import. Restoring from it would replace your pristine copy "
-                "with unknown content. Pass --force if you trust this zip."
+                "with unknown content. Pass --force if you trust this download."
+            )
+    shown = ", ".join(rel_to_root(cfg, a) for a in archives)
+
+    with work_dir(cfg) as work:
+        staging = build_pack(cfg, pack, Path(work))
+        # TODO-UPDATE-COMMENT: LICENSE files added by hand are kept as well
+        # ---
+        # SOURCE.toml is ours, not the zip's. Everything else is replaced.
+        for kept in (SOURCE_NAME, *LICENSE_NAMES):
+            if (pack.dir / kept).is_file():
+                shutil.copy2(pack.dir / kept, staging / kept)
+        produced = {p.relative_to(staging) for p in staging.rglob("*") if p.is_file()}
+        dropped = sorted(str(p.relative_to(pack.dir)) for p in pack_files(pack)
+                         if p.relative_to(pack.dir) not in produced)
+
+        if args.dry_run:
+            used = sum(1 for e in entries if e.pack == args.pack)
+            print(f"would rebuild {cfg.vendor}/{args.pack}/ from {shown} "
+                  f"({used} assets come from it)")
+            for name in dropped:
+                print(f"  would delete {name}, which no download produces")
+            return EXIT_OK
+
+        if dropped and not args.force:
+            listed = ", ".join(dropped[:10]) + (", ..." if len(dropped) > 10 else "")
+            raise KudoError(
+                f"{len(dropped)} file(s) in {cfg.vendor}/{args.pack}/ come from no "
+                f"recorded download and restoring would delete them: {listed}. "
+                "Record them with 'kudo import --append', or pass --force"
             )
 
-    if args.dry_run:
-        used = sum(1 for e in entries if e.pack == args.pack)
-        print(f"would re-extract {rel_to_root(cfg, arc)} over "
-              f"{cfg.vendor}/{args.pack}/ ({used} assets come from it)")
-        return EXIT_OK
+        pack.dir.rename(Path(work) / "old")
+        staging.rename(pack.dir)
 
-    # SOURCE.toml is ours, not the zip's. Everything else is replaced.
-    source_toml = (pack.dir / SOURCE_NAME).read_bytes() if (pack.dir / SOURCE_NAME).is_file() else None
-    shutil.rmtree(pack.dir)
-    pack.dir.mkdir(parents=True)
-    extract_pack(arc, pack.dir)
-    if source_toml is not None:
-        (pack.dir / SOURCE_NAME).write_bytes(source_toml)
-
-    print(f"restored {cfg.vendor}/{args.pack}/ from {rel_to_root(cfg, arc)}")
+    print(f"restored {cfg.vendor}/{args.pack}/ from {shown}")
     return EXIT_OK
 
 
@@ -1022,17 +1268,22 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("init", help="create kudo.toml and the directory layout")
     s.set_defaults(func=cmd_init)
 
-    s = sub.add_parser("import", help="unpack a zip or folder into vendor/ and scaffold SOURCE.toml")
-    s.add_argument("path", help="zip file or directory to import")
+    s = sub.add_parser("import", help="unpack a zip, or copy a file or folder, into "
+                       "vendor/ and scaffold SOURCE.toml")
+    s.add_argument("path", help="zip, single file or directory to import")
     s.add_argument("name", nargs="?", help="vendor pack name (default: filename stem)")
+    s.add_argument("--append", action="store_true",
+                   help="add this download to the existing pack NAME, such as "
+                   "another song of the same author")
     s.add_argument("--title")
     s.add_argument("--author")
     s.add_argument("--url")
     s.add_argument("--license", help="SPDX identifier, e.g. CC-BY-4.0")
     s.add_argument("--pack-version", metavar="VERSION")
-    s.add_argument("--archive-url", help="direct download URL for the zip, so "
+    s.add_argument("--archive-url", help="direct download URL for the file, so "
                    "'kudo fetch' can re-acquire it")
-    s.add_argument("--no-archive", action="store_true", help="do not keep the original zip")
+    s.add_argument("--no-archive", action="store_true",
+                   help="do not keep the original download")
     s.set_defaults(func=cmd_import)
 
     s = sub.add_parser("add", help="record that files of yours come from a vendor pack")
@@ -1047,7 +1298,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.add_argument("--stats", action="store_true", help="also print per-pack usage")
     s.add_argument("--archives", action="store_true",
-                   help="also hash the archived zips (slow on large packs)")
+                   help="also hash the archived downloads (slow on large packs)")
     s.set_defaults(func=cmd_check)
 
     s = sub.add_parser("stats", help="per-pack usage report (always exits 0)")
@@ -1076,10 +1327,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--timeout", type=int, default=120)
     s.set_defaults(func=cmd_fetch)
 
-    s = sub.add_parser("restore", help="rebuild a vendor pack from its archived zip")
+    s = sub.add_parser("restore", help="rebuild a vendor pack from its archived downloads")
     s.add_argument("pack", help="vendor pack name")
     s.add_argument("--force", action="store_true",
-                   help="restore even if the archive hash does not match")
+                   help="restore even if an archive hash does not match, or files "
+                   "that no download produces would be deleted")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(func=cmd_restore)
 
