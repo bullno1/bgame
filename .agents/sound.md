@@ -1,7 +1,9 @@
 # Sound
 
 - bgame's `<bgame/sound.h>`: a sound (`bgame_sound_t`) is a name mapped to its clips and
-  how they play, posted by presentation code with `bgame_sound_play(&snd_x, { .pos = p })`.
+  how they play, posted by presentation code: `bgame_sound_play(&snd_x)` plays it unplaced,
+  `bgame_sound_play_ex(&snd_x, (bgame_sound_play_args_t){ .pos = p })` places it or adjusts
+  its gain or pitch.
   `dungeon_event_t` is not a sound event: the log arrives after the tick and the director
   animates it over time, so the director posts at the animation's moment, which is also
   where the position comes from (a footstep goes at the cell a move starts toward, with
@@ -17,7 +19,9 @@
   volume, center pan. A placed one's falloff and pan are `bgame_sound_mix`'s, the pan's width
   `BGAME_SOUND_PAN_WIDTH`.
   A play can say that it is not placed whatever its definition's range is (`unplaced` in
-  the play's arguments): for what the listener itself makes. A placed voice is mixed again
+  the play's arguments, which the plain call sets): for what the listener itself makes and
+  for the UI's. The plain call is unplaced since its callers have no position, and zeroed
+  arguments would place a ranged sound at the world's origin. A placed voice is mixed again
   on every update, and one at the listener's position has no direction, so the first small
   move of the listener, a camera shake, pans it hard to a side and back.
 - The pan law is bgame's, not CF's. `bgame_sound_mix` answers with the gain of each

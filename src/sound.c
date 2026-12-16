@@ -173,7 +173,7 @@ jitter(float amount) {
 }
 
 CF_Sound
-bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play) {
+bgame_sound_play_ex(const bgame_sound_t* def, bgame_sound_play_args_t args) {
 	CF_Sound none = { 0 };
 	bgame_sound_state_t* s = &sound_state;
 	// Unresolved: refused and logged at load
@@ -207,18 +207,18 @@ bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play) {
 		return none;
 	}
 
-	float min_distance = play.unplaced ? 0.f : def->min_distance;
-	float max_distance = play.unplaced ? 0.f : def->max_distance;
+	float min_distance = args.unplaced ? 0.f : def->min_distance;
+	float max_distance = args.unplaced ? 0.f : def->max_distance;
 	bool spatial = max_distance > min_distance;
-	bgame_sound_mix_t mix = bgame_sound_mix(min_distance, max_distance, s->listener, play.pos);
+	bgame_sound_mix_t mix = bgame_sound_mix(min_distance, max_distance, s->listener, args.pos);
 	if (spatial && mix.left <= 0.f && mix.right <= 0.f) { return none; }
 
-	float gain = bgame_sound_db_to_gain(def->gain_db + play.gain_db + jitter(def->gain_jitter_db));
+	float gain = bgame_sound_db_to_gain(def->gain_db + args.gain_db + jitter(def->gain_jitter_db));
 	CF_SoundParams params = cf_sound_params_defaults();
 	bgame_sound_cf_mix_t cf_mix = bgame_sound_mix_to_cf(mix, gain * s->buses[def->bus->index].volume);
 	params.volume = cf_mix.volume;
 	params.pan = cf_mix.pan;
-	params.pitch = bgame_sound_semitones_to_pitch(play.pitch + jitter(def->pitch_jitter));
+	params.pitch = bgame_sound_semitones_to_pitch(args.pitch + jitter(def->pitch_jitter));
 
 	CF_Sound sound = cf_play_sound(*audio, params);
 	if (sound.id == 0) { return none; }
@@ -235,12 +235,17 @@ bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play) {
 			.bus = def->bus->index,
 			.gain = gain,
 			.spatial = spatial,
-			.pos = play.pos,
+			.pos = args.pos,
 			.min_distance = min_distance,
 			.max_distance = max_distance,
 		};
 	}
 	return sound;
+}
+
+CF_Sound
+bgame_sound_play(const bgame_sound_t* def) {
+	return bgame_sound_play_ex(def, (bgame_sound_play_args_t){ .unplaced = true });
 }
 
 void

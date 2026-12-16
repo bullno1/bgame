@@ -108,12 +108,12 @@ typedef struct {
 AUTOLIST_DECLARE(bgame__sound_bus_list)
 AUTOLIST_DECLARE(bgame__sound_list)
 
-/*!
- * Plays a sound, or refuses it: in its cooldown, at its voice cap, out of range, or with
- * a clip that is not loaded. The handle is for the rare caller that stops it.
- */
+/*! Plays a sound without placing it in space */
 CF_Sound
-bgame_sound_play(const bgame_sound_t* def, bgame_sound_play_args_t play);
+bgame_sound_play(const bgame_sound_t* def);
+
+CF_Sound
+bgame_sound_play_ex(const bgame_sound_t* def, bgame_sound_play_args_t args);
 
 /*!
  * Once per frame, by the app: forgets the voices that finished and moves the placed ones
