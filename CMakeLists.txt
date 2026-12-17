@@ -28,7 +28,6 @@ set(SOURCES
 	"src/asset/font.c"
 	"src/asset/collision_shape.c"
 	"src/asset/image.c"
-	"src/dj.c"
 	"src/collision.c"
 	"src/ui.c"
 	"src/ui/rich_text.c"
