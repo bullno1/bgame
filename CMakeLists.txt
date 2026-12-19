@@ -34,6 +34,7 @@ set(SOURCES
 	"src/ui/sprite.c"
 	"src/ui/fill.c"
 	"src/ui/keycap.c"
+	"src/ui/layers.c"
 	"src/ui/focus.c"
 	"src/ui/modal.c"
 	"src/ui/presence.c"

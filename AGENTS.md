@@ -90,7 +90,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
   `cmd/linux/extract`, a keyboard key drawn as a keycap.
 - `.agents/ui.md`: declaring UI: the tree of a frame and its read-backs one frame behind, ids
   and keys, an element's state and its read-back by id, sizing (`BUI_FLEX` and its presets), the
-  layout passes, floating elements, the pointer under dear imgui.
+  layout passes, floating elements,
+  several contents on one element (`bgame_ui_layers`), the pointer under dear imgui.
 - `.agents/ui-transitions-focus.md`: transitions and poses (enter, exit, move), opacity,
   tweens, presence, modals, focus and action routing, what a leaving subtree does with input.
 - `.agents/ui-composites-inspector.md`: writing a composite (the `_at` pair, owners, outlets),

@@ -192,6 +192,13 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   only, largest first, down to their `min`. `aspect_ratio` shrinks the box after both
   axes are sized, before positions. Floating elements are laid out after the flow in
   declaration order against their target's box and painted after it by z.
+- `bgame_ui_layers` stacks contents on one element so a frame and its label need no child
+  for the label. Folding a child in is the same layout only when the element's width is on
+  the fit basis: a child's size is a floor for a `ZERO` basis, the element's own content is
+  not, being measured for the width only on `FIT`. The game's menu button grows on a zero
+  basis inside a column that fits its buttons, and with its label folded in the column
+  shrank to its padding and the label wrapped at every letter, so the button keeps its label
+  child; a fit basis with a grow instead would have made the dialog's two buttons unequal.
 - `bgame_ui_layout_begin(NULL)` reports the pointer as absent while dear imgui wants the mouse, so
   the debug window never hovers, clicks or picks what is under it. A caller passing its
   own frame decides that itself (`bgame_ui_app_frame` hands it the default to edit), and
