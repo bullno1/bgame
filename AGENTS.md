@@ -87,7 +87,7 @@ project's. They show a rule at work and how it was checked; none of it is part o
   them; anything that must survive a hot reload.
 - `.agents/text-i18n.md`: any text shown to the player: `bgame_print` and friends,
   `bgame_ui_text`, rich text and text styles, the text theme, translations and
-  `cmd/linux/extract`.
+  `cmd/linux/extract`, a keyboard key drawn as a keycap.
 - `.agents/ui.md`: declaring UI: the tree of a frame and its read-backs one frame behind, ids
   and keys, an element's state and its read-back by id, sizing (`BUI_FLEX` and its presets), the
   layout passes, floating elements, the pointer under dear imgui.

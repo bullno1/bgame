@@ -55,3 +55,40 @@ every effect's color, which would have covered those and been one more differenc
 upstream; and turning the effects off for a pass (`cf_push_text_effect_active`) is no way,
 since CF then draws the tags as text. Checked in the game's log panel: a name and an
 amount in their colors over a shadow in the shadow's, the same after a reload.
+
+A keyboard key is drawn with `bgame_ui_keycap`, a content that holds a rich text content
+for its label and calls that content's own measure and draw, the draw with a copy of the
+box whose `content` places the label in the cap: rich text's draw reads only the box's
+`content` and `id`, so this is how one content places another without a public call
+for it. Drawing the label again from the style would have been a second copy of the passes,
+losing the outline, the shadow and `<tint>` the day rich text changes. The label is CF
+markup like any rich text, so the `<` key's is `/<`, CF's escape; any label added to the
+table that holds a `<` needs the same. Labels are not translated, by the user's decision.
+An arrow key has no text and draws an arrow
+in the label's color and shadow, sized from a one-character stand-in measured by the same
+rich text, so its cap is as tall as every other and square. The padding is the space
+between the label and the border's inner edge when the style draws a border, and the
+cap's edge when it does not, so a filled and an outlined cap of one padding show the same
+margin around the label.
+
+The label is centred in the cap on the box rich text measures, across and down, and on
+nothing of the font's own: every label of one style is as tall as the next, so a row of
+them shares a baseline, and `.` and `_` sit low as on a printed key. A style without a font
+or a size is centred the same way, so its red fallback shows. Centring the ink, read back
+from markup bounds, is not needed: the CF fork measures a line's width without the
+rasterizer's pad and draws a glyph where it measures it.
+
+A keycap declared with `pixel_snap` rounds itself to device pixels when it draws, by the
+user's decision that CF's text is not snapped there for every text. It is an option and off
+unless asked for, since a cap that rounds itself steps by whole pixels while a transition
+moves it; without it a keycap draws as any other content does. With it: its box (the place and the size apart, so that caps of
+one size stay one size) and the label's top left, both through the draw transform
+(`cf_draw_peek`), which holds the UI's zoom. CF rounds a text's pen to whole units, a unit
+and a half of a pixel apart at a zoom of 1.5, so the label is drawn at whole units under a
+translation by the remainder: the rounding CF does is then of nothing. Every cap of one
+size is the same picture, where a label placed by the layout alone sat up to three quarters
+of a pixel off, differently in each row. Under a transform with a rotation or a skew, or a
+scale of zero, nothing is rounded. Not solved: the baseline is a whole count of units under
+the label's top, the font's ascent rounded, which a keycap cannot read, so at a zoom that is
+not whole the baseline can fall between two pixels, in every cap alike (Rubik Bold at 16 and
+a zoom of 1.5 does). A glyph's side bearings still move a label up to a pixel across.
