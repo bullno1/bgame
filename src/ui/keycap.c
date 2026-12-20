@@ -173,7 +173,7 @@ static void
 bgame_ui_render_keycap(const bgame_ui_box_t* box, void* userdata) {
 	const bgame_ui_keycap_draw_t* draw = userdata;
 	const bgame_ui_keycap_style_t* style = &draw->style;
-	bgame_ui_rect_t bounds = box->bounds;
+	bgame_ui_rect_t bounds = box->content;
 	bgame_ui_keycap_grid_t grid;
 	bool on_grid = draw->pixel_snap && bgame_ui_keycap_pixel_grid(&grid);
 	if (on_grid) {
