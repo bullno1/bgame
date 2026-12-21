@@ -5,7 +5,12 @@
 static void
 render_sprite(const bgame_ui_box_t* box, void* userdata) {
 	bgame_ui_sprite_config_t config = *(bgame_ui_sprite_config_t*)userdata;
-	bgame_ui_rect_t bbox = box->bounds;
+	bgame_ui_rect_t bbox = {
+		.x = box->bounds.x + config.inset.left,
+		.y = box->bounds.y + config.inset.top,
+		.width = box->bounds.width - config.inset.left - config.inset.right,
+		.height = box->bounds.height - config.inset.top - config.inset.bottom,
+	};
 
 	CF_Sprite sprite = *config.sprite;
 	sprite.transform.p.x =  bbox.x + bbox.width  * 0.5f;

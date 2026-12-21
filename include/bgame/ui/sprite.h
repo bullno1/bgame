@@ -17,8 +17,7 @@ typedef enum {
 typedef struct {
 	const struct CF_Sprite* sprite;
 	bgame_ui_sprite_mode_t mode;
-	// TILED only. `origin` is in pixels from the element's top-left, y down;
-	// a positive rotation turns counter-clockwise on screen.
+	bgame_ui_padding_t inset;
 	bgame_tiling_t tiling;
 } bgame_ui_sprite_config_t;
 
