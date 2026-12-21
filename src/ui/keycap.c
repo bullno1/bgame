@@ -245,8 +245,16 @@ bgame_ui_keycap(bgame_ui_keycap_t keycap) {
 	const bgame_ui_keycap_style_t* style = keycap.style != NULL
 		? keycap.style
 		: bgame_ui_peek_ctx(bgame_ui_keycap_style);
-	bool arrow = bgame_ui_keycap_is_arrow(keycap.key);
-	bgame_str_t text = arrow ? (bgame_str_t)BGAME_LIT_STR("M") : bgame_ui_keycap_label(keycap.key);
+	bool arrow = false;
+	bgame_str_t text;
+	if (keycap.label.chars != NULL) {
+		text = keycap.label;
+	} else if (bgame_ui_keycap_is_arrow(keycap.key)) {
+		arrow = true;
+		text = (bgame_str_t)BGAME_LIT_STR("M");
+	} else {
+		text = bgame_ui_keycap_label(keycap.key);
+	}
 
 	bgame_ui_keycap_draw_t* draw = bgame_make_frame_copy(((bgame_ui_keycap_draw_t){
 		.style = *style,

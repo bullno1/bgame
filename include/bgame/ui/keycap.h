@@ -22,6 +22,7 @@ extern bgame_ui_keycap_style_tag_t bgame_ui_keycap_style;
 
 typedef struct {
 	CF_KeyButton key;
+	bgame_str_t label;
 	const bgame_ui_keycap_style_t* style;
 	bool pixel_snap;
 } bgame_ui_keycap_t;
