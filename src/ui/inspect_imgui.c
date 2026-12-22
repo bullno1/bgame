@@ -10,16 +10,13 @@
 #define ROW_DESCRIPTION_MAX 32
 #define DETAIL_DESCRIPTION_MAX 96
 
-// Per frame: the row under the pointer
-static bgame_ui_id_t ui_inspect_imgui_hovered = 0;
-
 static void
-draw_loc(const char* label, bgame_ui_loc_t loc) {
+draw_loc(bgame_ui_inspect_input_t* input, const char* label, bgame_ui_loc_t loc) {
 	if (loc.file == NULL) { return; }
 	ImGui_LabelText(label, "%s:%d", bgame_project_file(loc.file), loc.line);
 	ImGui_SameLine();
 	ImGui_PushIDPtr(label);
-	if (ImGui_Button("Open")) { bgame_ui_inspect_open(loc); }
+	if (ImGui_Button("Open")) { input->open = loc; }
 	ImGui_PopID();
 }
 
@@ -40,8 +37,8 @@ description_cut(const char* text, int max_len) {
 }
 
 static void
-draw_node(const bgame_ui_inspect_node_t* node) {
-	bgame_ui_id_t selected = bgame_ui_inspect_selected();
+draw_node(const bgame_ui_inspect_view_t* view, bgame_ui_inspect_input_t* input, const bgame_ui_inspect_node_t* node) {
+	bgame_ui_id_t selected = view->selected;
 	ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow
 		| ImGuiTreeNodeFlags_SpanFullWidth
 		| ImGuiTreeNodeFlags_DefaultOpen;
@@ -72,19 +69,23 @@ draw_node(const bgame_ui_inspect_node_t* node) {
 		description[description_len] != '\0' ? "..." : ""
 	);
 	if (colored) { ImGui_PopStyleColor(); }
-	if (ImGui_IsItemHovered(0)) { ui_inspect_imgui_hovered = node->id; }
-	if (ImGui_IsItemClicked()) { bgame_ui_inspect_select(selected == node->id ? 0 : node->id); }
+	if (ImGui_IsItemHovered(0)) { input->hovered = node->id; }
+	if (ImGui_IsItemClicked()) {
+		input->select = true;
+		input->selected = selected == node->id ? 0 : node->id;
+	}
 
 	if (open) {
 		BGAME_UI_INSPECT_FOREACH_CHILD(child, node) {
-			draw_node(child);
+			draw_node(view, input, child);
 		}
 		ImGui_TreePop();
 	}
 }
 
 static void
-draw_problems(const bgame_ui_inspect_node_t* tree) {
+draw_problems(const bgame_ui_inspect_view_t* view, bgame_ui_inspect_input_t* input) {
+	const bgame_ui_inspect_node_t* tree = view->tree;
 	if (tree->num_problems == 0) { return; }
 	ImGui_PushStyleColorImVec4(ImGuiCol_Text, PROBLEM_COLOR);
 	ImGui_SeparatorText("Problems");
@@ -95,16 +96,17 @@ draw_problems(const bgame_ui_inspect_node_t* tree) {
 		ImGui_PushIDPtr((const void*)(uintptr_t)node->id);
 		for (const bgame_ui_inspect_problem_t* problem = node->problems; problem != NULL; problem = problem->next) {
 			ImGui_PushIDInt(ordinal++);
-			if (ImGui_SmallButton("Open")) { bgame_ui_inspect_open(problem->loc); }
+			if (ImGui_SmallButton("Open")) { input->open = problem->loc; }
 			ImGui_SameLine();
 			bgame_str_t label = bgame_print(
 				i == 0 ? "(root)" : (node->name != NULL ? node->name : "(anonymous)"),
 				" #", node->index, ": ", problem->message
 			);
-			if (ImGui_SelectableEx(label.chars, node->id != 0 && node->id == bgame_ui_inspect_selected(), 0, (ImVec2){ 0.f, 0.f })) {
-				bgame_ui_inspect_select(node->id);
+			if (ImGui_SelectableEx(label.chars, node->id != 0 && node->id == view->selected, 0, (ImVec2){ 0.f, 0.f })) {
+				input->select = true;
+				input->selected = node->id;
 			}
-			if (ImGui_IsItemHovered(0)) { ui_inspect_imgui_hovered = node->id; }
+			if (ImGui_IsItemHovered(0)) { input->hovered = node->id; }
 			ImGui_PopID();
 		}
 		ImGui_PopID();
@@ -128,7 +130,7 @@ draw_sizing(const char* label, const bgame_ui_sizing_t* sizing) {
 }
 
 static void
-draw_details(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t* node) {
+draw_details(const bgame_ui_inspect_view_t* view, bgame_ui_inspect_input_t* input, const bgame_ui_inspect_node_t* node) {
 	const bgame_ui_element_config_t* decl = node->decl;
 	ImGui_SeparatorText(node->name != NULL ? node->name : "(anonymous)");
 
@@ -138,15 +140,15 @@ draw_details(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t*
 		ImGui_PushStyleColorImVec4(ImGuiCol_Text, PROBLEM_COLOR);
 		ImGui_TextWrapped("%s", problem->message);
 		ImGui_PopStyleColor();
-		draw_loc("Problem", problem->loc);
+		draw_loc(input, "Problem", problem->loc);
 		ImGui_PopID();
 	}
 
-	draw_loc("Source", node->loc);
-	draw_loc("Defined", node->def);
+	draw_loc(input, "Source", node->loc);
+	draw_loc(input, "Defined", node->def);
 	if (node->outlet != NULL) { ImGui_LabelText("Outlet", "%s", node->outlet); }
 	if (node->owner != 0) {
-		const bgame_ui_inspect_node_t* owner = bgame_ui_inspect_find(tree, node->owner);
+		const bgame_ui_inspect_node_t* owner = bgame_ui_inspect_find(view->tree, node->owner);
 		if (owner != NULL) {
 			ImGui_LabelText("Owner", "%s #%" PRIu64, owner->name != NULL ? owner->name : "(anonymous)", owner->index);
 		}
@@ -190,28 +192,42 @@ draw_details(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t*
 	}
 }
 
-void
-bgame_ui_inspect(void) {
-	const bgame_ui_inspect_node_t* tree = bgame_ui_inspect_tree();
-	if (tree == NULL) {
+bgame_ui_inspect_input_t
+bgame_ui_inspect_draw(bgame_ui_inspect_view_t view) {
+	bgame_ui_inspect_input_t input = { 0 };
+	if (view.tree == NULL) {
 		ImGui_TextDisabled("No frame yet");
-		return;
+		return input;
 	}
-	int num_commands;
-	bgame_ui_commands(&num_commands);
-	ImGui_Text("%d elements, %d commands", tree->num_descendants, num_commands);
+	ImGui_Text("%d elements, %d commands", view.tree->num_descendants, view.num_commands);
 
-	ui_inspect_imgui_hovered = 0;
-	draw_problems(tree);
+	draw_problems(&view, &input);
 	if (ImGui_BeginChild("Tree", (ImVec2){ 0.f, 300.f }, ImGuiChildFlags_ResizeY, 0)) {
-		BGAME_UI_INSPECT_FOREACH_CHILD(child, tree) {
-			draw_node(child);
+		BGAME_UI_INSPECT_FOREACH_CHILD(child, view.tree) {
+			draw_node(&view, &input, child);
 		}
 	}
 	ImGui_EndChild();
-	bgame_ui_inspect_hover(ui_inspect_imgui_hovered);
 
-	bgame_ui_id_t shown = ui_inspect_imgui_hovered != 0 ? ui_inspect_imgui_hovered : bgame_ui_inspect_selected();
-	const bgame_ui_inspect_node_t* node = bgame_ui_inspect_find(tree, shown);
-	if (node != NULL) { draw_details(tree, node); }
+	bgame_ui_id_t shown = input.hovered != 0 ? input.hovered : view.selected;
+	const bgame_ui_inspect_node_t* node = bgame_ui_inspect_find(view.tree, shown);
+	if (node != NULL) { draw_details(&view, &input, node); }
+	return input;
+}
+
+void
+bgame_ui_inspect(void) {
+	int num_commands;
+	bgame_ui_commands(&num_commands);
+	bgame_ui_inspect_view_t view = {
+		.tree = bgame_ui_inspect_tree(),
+		.selected = bgame_ui_inspect_selected(),
+		.num_commands = num_commands,
+	};
+	bgame_ui_inspect_input_t input = bgame_ui_inspect_draw(view);
+	if (view.tree == NULL) { return; }
+
+	if (input.select) { bgame_ui_inspect_select(input.selected); }
+	bgame_ui_inspect_hover(input.hovered);
+	if (input.open.file != NULL) { bgame_ui_inspect_open(input.open); }
 }

@@ -159,6 +159,22 @@ bgame_ui_attach_name(bgame_ui_attach_t attach);
 const char*
 bgame_ui_transition_phase_name(bgame_ui_transition_phase_t phase);
 
+typedef struct {
+	const bgame_ui_inspect_node_t* tree;
+	bgame_ui_id_t selected;
+	int num_commands;
+} bgame_ui_inspect_view_t;
+
+typedef struct {
+	bgame_ui_id_t hovered;
+	bool select;
+	bgame_ui_id_t selected;
+	bgame_ui_loc_t open;
+} bgame_ui_inspect_input_t;
+
+bgame_ui_inspect_input_t
+bgame_ui_inspect_draw(bgame_ui_inspect_view_t view);
+
 /*! The default renderer: the tree and the selection's properties with dear imgui */
 void
 bgame_ui_inspect(void);

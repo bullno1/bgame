@@ -104,6 +104,15 @@
   through `ui_frame`, has to check for a pick too.
   bgame draws only the tree and properties; the selection is highlighted while picking or
   while they are drawn.
+- The default renderer is a function of a view to what the user did
+  (`bgame_ui_inspect_draw`): it reads no state of the live UI and changes none, and
+  `bgame_ui_inspect` builds the view, draws it and applies the result. That is so a
+  renderer in another process draws the same panel from a tree it was sent, where the
+  live calls would read that process's own empty tree. The result is applied after the
+  draw, so a click shows in the rows drawn after it a frame later. Checked by sweeping
+  clicks over the panel with no window, against the renderer from before the split
+  compiled ahead of the archive: the same hover, selection and editor runs at every
+  step.
 - A mistake in how the UI is declared flags the element instead of asserting, which is
   too strong under hot reload, or logging every frame: `bgame_ui_report(loc, message)`
   attaches a problem to the innermost open element, in the frame arena like
