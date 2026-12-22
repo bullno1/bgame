@@ -112,6 +112,13 @@ and what launches the latter is in `inspect_imgui.h`.
   a second name. The presence and the modal
   follow it under their own prefixes. Before the rule the core's step was a `begin`
   under an `open` macro and the presence's the reverse.
+- `bgame_ui_state_of_ex` takes the frame to read, by the user's word: the previous one, as
+  `bgame_ui_state_of` does, the current one, NULL until the element has declared the state
+  in it, or the latest, the current one and the previous behind it. An element declared
+  behind its target reads the latest, so that the state and the target's box are of one
+  frame. The state tables rotate at the start of a UI frame alone, where the tree rotates at
+  its end too: outside a frame and in a draw the last completed frame's state is the
+  current one, and the latest is what to ask for.
 - A state (`bgame_ui_state`) is the private memory of the code that declares it, keyed by
   its tag and the open element: in an outlet it
   is still the element's, and `bgame_ui_state_of` with the element's id finds it wherever

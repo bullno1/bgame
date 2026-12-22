@@ -252,6 +252,14 @@
   panel during the slot pick) cannot ask, and gets a scene variable the coroutine sets
   at each close: derived from the query at the top of the block it would reach the HUD
   a frame after the overlay started to fade.
+- A turn of the wheel is pointer input as a move is: it switches the input mode and, where
+  hovering focuses, focuses the target under the pointer. Nothing scrolls by itself: a
+  widget asks `bgame_ui_wheel` for its element and moves its clip offset or what it
+  declares. It answers for every element under the pointer, so a scrolled element inside
+  another has to settle which one takes the turn. A focus move goes by the displayed
+  boxes, so one among elements that glide in opposite ways or appear at rest beside
+  gliding ones can pick the wrong target; a list that scrolls claims the directions and
+  steps by its own order (`ui-scroll.md`).
 - Focus is declared through the element's `focus` field.
   An action routes from the focused element up (`bgame_ui_focus_route`) or from the
   innermost focus element under the pointer up (`bgame_ui_focus_route_pointer`, which

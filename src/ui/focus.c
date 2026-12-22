@@ -398,7 +398,7 @@ bgame_ui_focus_begin(const bgame_ui_pointer_t* pointer) {
 	state->autofocus = 0;
 
 	state->pointer_down = pointer->down;
-	state->pointer_active = pointer->moved || pointer->pressed || pointer->released;
+	state->pointer_active = pointer->moved || pointer->pressed || pointer->released || pointer->wheeled;
 	if (state->pointer_active) { state->mode = BGAME_UI_INPUT_POINTER; }
 
 	bgame_ui_id_t under = 0;
@@ -423,7 +423,7 @@ bgame_ui_focus_begin(const bgame_ui_pointer_t* pointer) {
 
 	switch (state->policy) {
 		case BGAME_UI_POINTER_FOLLOW:
-			if ((pointer->moved || pointer->pressed) && under != 0) {
+			if ((pointer->moved || pointer->pressed || pointer->wheeled) && under != 0) {
 				write_focus(under, BGAME_UI_FOCUS_CAUSE_POINTER);
 			}
 			break;

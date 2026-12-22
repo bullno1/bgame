@@ -1,0 +1,47 @@
+# UI: the scrolling list
+
+- `BUI_SCROLL` (`<bgame/ui/scroll.h>`) shows a range of indices and declares only the ones
+  near its view, so a long list costs what is on screen. It uses the public API alone, like
+  the modal. An item is an element declared with `bgame_ui_scroll_item_key(index)`, once for each
+  index `BUI_SCROLL_FOREACH` hands out. The index is the item's identity: a ring keeps
+  counting and moves `first` and `end`, and never reuses an index. `break` leaves the
+  loop's elements open, as in `BUI_LIST_FOREACH`.
+- The position is the index at the end of the view and not an offset in pixels, so items
+  added while the user reads elsewhere move nothing. It is vertical and anchored at its end;
+  a list anchored at its start was left until something needs one.
+- The items slide as one block: the clip's offset takes the height of every item the
+  position passes and decays. Each item gliding by its own transition was tried first: under
+  a fast scroll every item was at another point of its glide and the new ones were at rest
+  already, which looked compressed. So an item has no glide of its own.
+- What an item takes is the distance between its end and the one before it, last frame. So
+  anything may be declared between two items, a separator, and is counted. An item that has
+  not been laid out is taken for as tall as the shortest that was, the shortest so that too
+  many are declared and not too few; the height was a field of the config first and is
+  measured by the user's word. Before anything was measured only `overscan` items are
+  declared, for a frame. An item added at the end is declared a frame before the view moves
+  to it, to have its size. The items past the end sit in an element of no height, so that
+  they follow the last one without moving it.
+- `overscan` is how many items are declared past either edge. It bounds how far the drawn
+  items trail the position, so a lower `settle_rate` or a faster scroll wants more of it.
+- An item is declared by a key and not by calls of its own (an open, a configure and a
+  close): with a key any composite that takes one is an item, and its root is what a step
+  focuses, where a wrapper would take the focus from the composite inside it.
+- The element is a focus group. The caller declares the claims, reads the actions and the
+  wheel in the block and queues what they mean, by the user's word: `bgame_ui_scroll_step`
+  moves the focus and the view after it, `bgame_ui_scroll_slide` moves the view and the focus
+  stays under the pointer. They are two calls because of what happens to the focus. Queued
+  in the block they are applied in the next frame. A claim of the group is only reached from
+  a focus inside it. A step goes by the index and not by the focus's search, which goes by
+  the displayed boxes and once went backwards under a held direction. An item has to be a
+  focus target for a step to land on it.
+- The view follows the focus only under navigation: under the pointer, hovering an item cut
+  at the edge would scroll for as long as the pointer moves. After a `bgame_ui_scroll_slide` the
+  focus stays with what is under the pointer until the next key. While `follow_end` holds
+  it does nothing, and neither does it under navigation with the focus in the list, since the view would go straight back.
+- `bgame_ui_scroll_focus` leaves a request in the list's state, taken when the list is
+  declared next, because an item out of the view is not in the tree to take a focus.
+- `bgame_ui_scroll_displacement` is how far the items are from where they come to rest, for what attaches to an item and has a transition: a glide
+  starts over when its target moves, so it stands still during a scroll unless the displacement is
+  taken out of its target, in the declaration and not in the draw.
+- Checked in a game over remote control by the boxes of the tree on sampled frames. Not
+  tried: a focus request far from the view, focus targets inside an item, a list in a list.

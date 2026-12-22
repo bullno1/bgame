@@ -94,6 +94,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
   several contents on one element (`bgame_ui_layers`), the pointer under dear imgui.
 - `.agents/ui-transitions-focus.md`: transitions and poses (enter, exit, move), opacity,
   tweens, presence, modals, focus and action routing, what a leaving subtree does with input.
+- `.agents/ui-scroll.md`: a list that scrolls (`BUI_SCROLL`): its items and range, stepping by
+  the focus, the wheel, what attaches to an item that slides.
 - `.agents/ui-composites-inspector.md`: writing a composite (the `_at` pair, owners, outlets),
   declaration locations, the inspector, the remote inspector (`bgame-inspector`), picking and
   `BGAME_EDITOR`, reporting a mistake in a declaration (`bgame_ui_report`).

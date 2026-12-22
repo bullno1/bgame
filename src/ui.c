@@ -313,6 +313,14 @@ bgame_ui_over(int* count) {
 }
 
 float
+bgame_ui_wheel(bgame_ui_id_t id) {
+	for (int i = 0; i < ui_current->num_over; ++i) {
+		if (ui_current->over[i] == id) { return ui_current->input.wheel; }
+	}
+	return 0.f;
+}
+
+float
 bgame_ui_dt(void) {
 	return ui_current != NULL ? ui_current->input.dt : 0.f;
 }
@@ -1488,6 +1496,7 @@ bgame_ui_layout_begin(const bgame_ui_frame_t* frame) {
 		input.pointer_down = false;
 		input.pointer_pressed = false;
 		input.pointer_released = false;
+		input.wheel = 0.f;
 		tree->over = NULL;
 		tree->num_over = 0;
 	}
@@ -1498,6 +1507,7 @@ bgame_ui_layout_begin(const bgame_ui_frame_t* frame) {
 		.down = input.pointer_down,
 		.pressed = input.pointer_pressed,
 		.released = input.pointer_released,
+		.wheeled = input.wheel != 0.f,
 		.over = tree->over,
 		.num_over = tree->num_over,
 	});
@@ -1717,8 +1727,17 @@ bgame_ui__state(size_t size, size_t alignment, bgame_ui__tag_t* tag) {
 }
 
 void*
-bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag) {
+bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag, bgame_ui_state_frame_t frame) {
 	ui_state_key_t key = { .id = id, .tag = bgame_ui_state_tag_hash(tag, size) };
+	if (frame != BGAME_UI_STATE_PREVIOUS) {
+		ui_state_record_t* current = bhamt_get(&ui_current_states, key);
+		if (current != NULL) {
+			bgame_ui_state_check_owner(tag, current->owner);
+			return current->data;
+		}
+		if (frame == BGAME_UI_STATE_CURRENT) { return NULL; }
+	}
+
 	ui_state_record_t* record = bhamt_get(&ui_previous_states, key);
 	if (record == NULL) { return NULL; }
 

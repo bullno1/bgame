@@ -484,6 +484,9 @@ bgame_ui_bounds(bgame_ui_id_t id, bgame_ui_rect_t* bounds);
 bool
 bgame_ui_content_bounds(bgame_ui_id_t id, bgame_ui_rect_t* content);
 
+float
+bgame_ui_wheel(bgame_ui_id_t id);
+
 bgame_ui_id_t
 bgame_ui_parent(bgame_ui_id_t id);
 
@@ -668,7 +671,16 @@ typedef struct {
  * NULL when the element did not declare it.
  */
 #define bgame_ui_state_of(ID, TAG) \
-	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), sizeof(TAG.bgame_ui__type), &TAG.bgame_ui__tag))
+	bgame_ui_state_of_ex(ID, TAG, BGAME_UI_STATE_PREVIOUS)
+
+typedef enum {
+	BGAME_UI_STATE_PREVIOUS = 0,
+	BGAME_UI_STATE_CURRENT,
+	BGAME_UI_STATE_LATEST,
+} bgame_ui_state_frame_t;
+
+#define bgame_ui_state_of_ex(ID, TAG, FRAME) \
+	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), sizeof(TAG.bgame_ui__type), &TAG.bgame_ui__tag, (FRAME)))
 
 #define BUI_STATE(TYPE, NAME) \
 	static BUI_STATE_TAG(TYPE) NAME##_tag = { \
@@ -759,7 +771,7 @@ void*
 bgame_ui__state(size_t size, size_t alignment, bgame_ui__tag_t* tag);
 
 void*
-bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag);
+bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag, bgame_ui_state_frame_t frame);
 
 void*
 bgame_ui__push_ctx(size_t size, size_t alignment, ptrdiff_t offset, const void* tag);

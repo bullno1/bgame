@@ -148,6 +148,7 @@ typedef struct {
 	bool down;
 	bool pressed;
 	bool released;
+	bool wheeled;
 	/*! The elements under the pointer, outermost first */
 	const bgame_ui_id_t* over;
 	int num_over;
