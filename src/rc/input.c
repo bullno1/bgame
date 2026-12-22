@@ -8,7 +8,6 @@
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
-#include <stdlib.h>
 #include <string.h>
 #include "input.h"
 
@@ -720,14 +719,10 @@ bgame_rc_input_move_pointer(float x, float y) {
 
 static bgame_rc_status_t
 rc_pointer(bgame_rc_call_t* call) {
-	const char* text = bgame_rc_args(call);
-	char* end;
-	float x = strtof(text, &end);
-	bool valid = end != text;
-	text = end;
-	float y = strtof(text, &end);
-	valid = valid && end != text && *end == '\0';
-	if (!valid) { return bgame_rc_err(call, "usage: pointer <x> <y>"); }
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	float x = (float)bgame_rc_read_number(&args);
+	float y = (float)bgame_rc_read_number(&args);
+	if (bgame_rc_args_state(&args) != BGAME_RC_ARGS_DONE) { return bgame_rc_err(call, "usage: pointer <x> <y>"); }
 
 	bgame_rc_input_move_pointer(x, y);
 	return BGAME_RC_OK;
@@ -979,20 +974,10 @@ bco_static(void, rc_turn_wheel, bgame_rc_call_t* call) {
 
 static bgame_rc_status_t
 rc_wheel(bgame_rc_call_t* call) {
-	const char* text = bgame_rc_args(call);
-	char* end;
-	float y = strtof(text, &end);
-	bool valid = end != text;
-	text = end;
-	float x = 0.f;
-	while (*text == ' ' || *text == '\t') { ++text; }
-	if (valid && *text != '\0') {
-		x = strtof(text, &end);
-		valid = end != text;
-		text = end;
-	}
-	valid = valid && *text == '\0';
-	if (!valid) { return bgame_rc_err(call, "usage: wheel <y> [<x>]"); }
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	float y = (float)bgame_rc_read_number(&args);
+	float x = bgame_rc_args_state(&args) == BGAME_RC_ARGS_MORE ? (float)bgame_rc_read_number(&args) : 0.f;
+	if (bgame_rc_args_state(&args) != BGAME_RC_ARGS_DONE) { return bgame_rc_err(call, "usage: wheel <y> [<x>]"); }
 
 	SDL_Event event = {
 		.wheel = {

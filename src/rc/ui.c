@@ -7,7 +7,6 @@
 #include <bfmt_log.h>
 #include <cute_app.h>
 #include <cute_input.h>
-#include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL_stdinc.h>
 #include "input.h"
@@ -417,10 +416,10 @@ BGAME_RC_COMMAND(ui_focus,
 );
 
 static bool
-rc_parse_id(const char* text, bgame_ui_id_t* id) {
-	char* end;
-	*id = (bgame_ui_id_t)strtoull(text, &end, 16);
-	return end != text && *end == '\0' && *id != 0;
+rc_read_id(bgame_rc_call_t* call, bgame_ui_id_t* id) {
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	*id = bgame_rc_read_uint(&args, 16);
+	return bgame_rc_args_state(&args) == BGAME_RC_ARGS_DONE;
 }
 
 static bool
@@ -465,7 +464,7 @@ rc_ui_ready(const bgame_ui_inspect_node_t* tree, const bgame_ui_inspect_node_t* 
 static bgame_rc_status_t
 rc_ui_wait_ready(bgame_rc_call_t* call) {
 	bgame_ui_id_t id;
-	if (!rc_parse_id(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_wait_ready <id>"); }
+	if (!rc_read_id(call, &id) || id == 0) { return bgame_rc_err(call, "usage: ui_wait_ready <id>"); }
 
 	const bgame_ui_inspect_node_t* tree = bgame_ui_inspect_tree();
 	const bgame_ui_inspect_node_t* node = bgame_ui_inspect_find(tree, id);
@@ -481,7 +480,7 @@ BGAME_RC_COMMAND(ui_wait_ready,
 static bgame_rc_status_t
 rc_ui_wait_gone(bgame_rc_call_t* call) {
 	bgame_ui_id_t id;
-	if (!rc_parse_id(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_wait_gone <id>"); }
+	if (!rc_read_id(call, &id) || id == 0) { return bgame_rc_err(call, "usage: ui_wait_gone <id>"); }
 
 	return bgame_ui_declared(id) ? BGAME_RC_PENDING : BGAME_RC_OK;
 }
@@ -533,7 +532,7 @@ rc_ui_aim(rc_ui_aim_t* aim, const bgame_ui_inspect_node_t* tree, const bgame_ui_
 static bgame_rc_status_t
 rc_ui_click(bgame_rc_call_t* call) {
 	bgame_ui_id_t id;
-	if (!rc_parse_id(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_click <id>"); }
+	if (!rc_read_id(call, &id) || id == 0) { return bgame_rc_err(call, "usage: ui_click <id>"); }
 
 	const bgame_ui_inspect_node_t* tree = bgame_ui_inspect_tree();
 	const bgame_ui_inspect_node_t* node = bgame_ui_inspect_find(tree, id);
@@ -590,17 +589,10 @@ bgame_rc_ui_stop(void) {
 	rc_ui = (rc_ui_t){ 0 };
 }
 
-static bool
-rc_parse_id_or_none(const char* text, bgame_ui_id_t* id) {
-	char* end;
-	*id = (bgame_ui_id_t)strtoull(text, &end, 16);
-	return end != text && *end == '\0';
-}
-
 static bgame_rc_status_t
 rc_ui_select(bgame_rc_call_t* call) {
 	bgame_ui_id_t id;
-	if (!rc_parse_id_or_none(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_select <id>"); }
+	if (!rc_read_id(call, &id)) { return bgame_rc_err(call, "usage: ui_select <id>"); }
 
 	bgame_ui_inspect_select(id);
 	return BGAME_RC_OK;
@@ -614,7 +606,7 @@ BGAME_RC_COMMAND(ui_select,
 static bgame_rc_status_t
 rc_ui_hover(bgame_rc_call_t* call) {
 	bgame_ui_id_t id;
-	if (!rc_parse_id_or_none(bgame_rc_args(call), &id)) { return bgame_rc_err(call, "usage: ui_hover <id>"); }
+	if (!rc_read_id(call, &id)) { return bgame_rc_err(call, "usage: ui_hover <id>"); }
 
 	rc_ui.hovered = id;
 	return BGAME_RC_OK;
@@ -628,8 +620,8 @@ BGAME_RC_COMMAND(ui_hover,
 
 #define RC_UI_MATCH_PICK_FLAG(FLAG) \
 	if ( \
-		strlen(BGAME_UI_ENUM_NAME(BGAME_UI_PICK, #FLAG)) == len \
-		&& SDL_strncasecmp(BGAME_UI_ENUM_NAME(BGAME_UI_PICK, #FLAG), word, len) == 0 \
+		strlen(BGAME_UI_ENUM_NAME(BGAME_UI_PICK, #FLAG)) == (size_t)word.len \
+		&& SDL_strncasecmp(BGAME_UI_ENUM_NAME(BGAME_UI_PICK, #FLAG), word.chars, word.len) == 0 \
 	) { \
 		flag = FLAG; \
 	}
@@ -639,18 +631,14 @@ BGAME_RC_COMMAND(ui_hover,
 static bgame_rc_status_t
 rc_ui_pick(bgame_rc_call_t* call) {
 	uint32_t flags = 0;
-	const char* itr = bgame_rc_args(call);
-	while (*itr != '\0') {
-		while (*itr == ' ') { ++itr; }
-		const char* word = itr;
-		while (*itr != ' ' && *itr != '\0') { ++itr; }
-		size_t len = (size_t)(itr - word);
-		if (len == 0) { break; }
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	while (bgame_rc_args_state(&args) == BGAME_RC_ARGS_MORE) {
+		bgame_rc_word_t word = bgame_rc_read_word(&args);
 
 		uint32_t flag = 0;
 		BGAME_UI_PICK_FLAGS(RC_UI_MATCH_PICK_FLAG)
 		if (flag == 0) {
-			return bgame_rc_err(call, "unknown flag ", bfmt(word, { .precision = bfmt_precision((int)len) }), ": usage: " RC_UI_PICK_USAGE);
+			return bgame_rc_err(call, "unknown flag ", bfmt(word.chars, { .precision = bfmt_precision(word.len) }), ": usage: " RC_UI_PICK_USAGE);
 		}
 		flags |= flag;
 	}

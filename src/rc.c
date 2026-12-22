@@ -10,6 +10,8 @@
 #include <cute_c_runtime.h>
 #include <cute_multithreading.h>
 #include <cute_time.h>
+#include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -452,6 +454,65 @@ BGAME_AFTER_RELOAD(bgame_rc_events) {
 const char*
 bgame_rc_args(const bgame_rc_call_t* call) {
 	return call->line + call->args;
+}
+
+bgame_rc_reader_t
+bgame_rc_make_reader(const bgame_rc_call_t* call) {
+	return (bgame_rc_reader_t){ .pos = bgame_rc_args(call) };
+}
+
+bgame_rc_args_state_t
+bgame_rc_args_state(const bgame_rc_reader_t* args) {
+	if (args->failed) { return BGAME_RC_ARGS_ERR; }
+
+	return args->pos[strspn(args->pos, " \t")] != '\0' ? BGAME_RC_ARGS_MORE : BGAME_RC_ARGS_DONE;
+}
+
+bgame_rc_word_t
+bgame_rc_read_word(bgame_rc_reader_t* args) {
+	if (bgame_rc_args_state(args) != BGAME_RC_ARGS_MORE) {
+		args->failed = true;
+		return (bgame_rc_word_t){ .chars = args->pos };
+	}
+
+	args->pos += strspn(args->pos, " \t");
+	bgame_rc_word_t word = { .chars = args->pos, .len = (int)strcspn(args->pos, " \t") };
+	args->pos += word.len;
+	return word;
+}
+
+int
+bgame_rc_read_int(bgame_rc_reader_t* args, int min, int max) {
+	bgame_rc_word_t word = bgame_rc_read_word(args);
+	if (args->failed) { return 0; }
+
+	char* end;
+	long long value = strtoll(word.chars, &end, 10);
+	args->failed = end != args->pos || value < min || value > max;
+	return args->failed ? 0 : (int)value;
+}
+
+uint64_t
+bgame_rc_read_uint(bgame_rc_reader_t* args, int base) {
+	bgame_rc_word_t word = bgame_rc_read_word(args);
+	if (args->failed) { return 0; }
+
+	char* end;
+	errno = 0;
+	uint64_t value = strtoull(word.chars, &end, base);
+	args->failed = !isalnum((unsigned char)word.chars[0]) || end != args->pos || errno == ERANGE;
+	return args->failed ? 0 : value;
+}
+
+double
+bgame_rc_read_number(bgame_rc_reader_t* args) {
+	bgame_rc_word_t word = bgame_rc_read_word(args);
+	if (args->failed) { return 0.; }
+
+	char* end;
+	double value = strtod(word.chars, &end);
+	args->failed = end != args->pos || !isfinite(value);
+	return args->failed ? 0. : value;
 }
 
 double
@@ -1006,15 +1067,13 @@ BGAME_RC_COMMAND(help,
 );
 
 static bool
-rc_parse_amount(const char* text, double* amount, bgame_rc_clock_t* clock) {
-	char* end;
-	*amount = strtod(text, &end);
-	if (end == text || !(*amount >= 0.) || isinf(*amount)) { return false; }
-	if (*end != ' ' && *end != '\t') { return false; }
+rc_read_amount(bgame_rc_reader_t* args, double* amount, bgame_rc_clock_t* clock) {
+	*amount = bgame_rc_read_number(args);
+	bgame_rc_word_t unit = bgame_rc_read_word(args);
+	if (bgame_rc_args_state(args) != BGAME_RC_ARGS_DONE || *amount < 0.) { return false; }
 
-	while (*end == ' ' || *end == '\t') { ++end; }
 	for (int i = 0; i < RC_CLOCK_COUNT; ++i) {
-		if (strcmp(end, rc_clock_units[i]) == 0) {
+		if (strlen(rc_clock_units[i]) == (size_t)unit.len && memcmp(rc_clock_units[i], unit.chars, unit.len) == 0) {
 			*clock = (bgame_rc_clock_t)i;
 			return true;
 		}
@@ -1025,9 +1084,10 @@ rc_parse_amount(const char* text, double* amount, bgame_rc_clock_t* clock) {
 
 static bgame_rc_status_t
 rc_wait(bgame_rc_call_t* call) {
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
 	double amount;
 	bgame_rc_clock_t clock;
-	if (!rc_parse_amount(bgame_rc_args(call), &amount, &clock)) {
+	if (!rc_read_amount(&args, &amount, &clock)) {
 		return bgame_rc_err(call, "usage: wait <amount> updates|renders|seconds");
 	}
 
@@ -1046,10 +1106,9 @@ BGAME_RC_COMMAND(wait,
 
 static bgame_rc_status_t
 rc_wait_reload(bgame_rc_call_t* call) {
-	const char* text = bgame_rc_args(call);
-	char* end;
-	long count = strtol(text, &end, 10);
-	if (end == text || *end != '\0' || count < 0) { return bgame_rc_err(call, "usage: wait_reload <count>"); }
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	int count = bgame_rc_read_int(&args, 0, INT_MAX);
+	if (bgame_rc_args_state(&args) != BGAME_RC_ARGS_DONE) { return bgame_rc_err(call, "usage: wait_reload <count>"); }
 
 	return rc->reloads < count ? BGAME_RC_PENDING : bgame_rc_ok(call, rc->reloads);
 }
@@ -1063,11 +1122,10 @@ BGAME_RC_COMMAND(wait_reload,
 static bgame_rc_status_t
 rc_timeout(bgame_rc_call_t* call) {
 	rc_connection_t* connection = call->connection;
-	const char* text = bgame_rc_args(call);
-	if (text[0] != '\0') {
-		char* end;
-		double seconds = strtod(text, &end);
-		if (end == text || *end != '\0' || !(seconds >= 0.) || isinf(seconds)) {
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	if (bgame_rc_args_state(&args) == BGAME_RC_ARGS_MORE) {
+		double seconds = bgame_rc_read_number(&args);
+		if (bgame_rc_args_state(&args) != BGAME_RC_ARGS_DONE || seconds < 0.) {
 			return bgame_rc_err(call, "usage: timeout [<seconds>]");
 		}
 

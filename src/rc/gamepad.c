@@ -11,7 +11,6 @@
 #include <SDL3/SDL_stdinc.h>
 #include <math.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 #include "input.h"
 #include "internal.h"
@@ -177,17 +176,16 @@ rc_gamepad_selected(bgame_rc_call_t* call, int* index) {
 static bgame_rc_status_t
 rc_gamepad_select(bgame_rc_call_t* call) {
 	int* selection = bgame_rc_gamepad_selection(call);
-	const char* text = bgame_rc_args(call);
-	if (text[0] != '\0') {
-		char* end;
-		long index = strtol(text, &end, 10);
-		if (end == text || *end != '\0' || index < 0 || index >= RC_MAX_GAMEPADS) {
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	if (bgame_rc_args_state(&args) == BGAME_RC_ARGS_MORE) {
+		int index = bgame_rc_read_int(&args, 0, RC_MAX_GAMEPADS - 1);
+		if (bgame_rc_args_state(&args) != BGAME_RC_ARGS_DONE) {
 			return bgame_rc_err(
 				call, "usage: gamepad_select [<index>], an index below ", RC_MAX_GAMEPADS
 			);
 		}
 
-		*selection = (int)index;
+		*selection = index;
 	}
 
 	return bgame_rc_ok(call, *selection);
@@ -628,29 +626,23 @@ rc_gamepad_axis(bgame_rc_call_t* call) {
 	rc_gamepad_axes_t* axes = rc_gamepad_axes_of(call);
 	if (!rc_gamepad_selected(call, &axes->pad)) { return BGAME_RC_ERR; }
 
-	const char* text = bgame_rc_args(call);
-	while (true) {
-		while (*text == ' ' || *text == '\t') { ++text; }
-		if (*text == '\0') { break; }
-
-		size_t len = strcspn(text, " \t");
+	bgame_rc_reader_t args = bgame_rc_make_reader(call);
+	while (bgame_rc_args_state(&args) == BGAME_RC_ARGS_MORE) {
+		bgame_rc_word_t word = bgame_rc_read_word(&args);
 		int axis;
 		bool known = bgame_rc_input_find_name(
 			rc_gamepad_axis_names, BCOUNT_OF(rc_gamepad_axis_names), sizeof(rc_gamepad_axis_prefix) - 1,
-			text, len,
+			word.chars, (size_t)word.len,
 			&axis
 		);
 		if (!known || axis < 0 || axis >= CF_JOYPAD_AXIS_COUNT) {
 			char name[BGAME_RC_INPUT_NAME_MAX];
-			SDL_snprintf(name, sizeof(name), "%.*s", (int)len, text);
+			SDL_snprintf(name, sizeof(name), "%.*s", word.len, word.chars);
 			return bgame_rc_err(call, "unknown axis: ", (const char*)name);
 		}
-		text += len;
 
-		char* end;
-		float value = strtof(text, &end);
-		if (end == text || (*end != '\0' && *end != ' ' && *end != '\t')) { return bgame_rc_err(call, usage); }
-		text = end;
+		float value = (float)bgame_rc_read_number(&args);
+		if (bgame_rc_args_state(&args) == BGAME_RC_ARGS_ERR) { return bgame_rc_err(call, usage); }
 
 		bool trigger = axis == CF_JOYPAD_AXIS_TRIGGERLEFT || axis == CF_JOYPAD_AXIS_TRIGGERRIGHT;
 		if (!(value >= (trigger ? 0.f : -1.f) && value <= 1.f)) {

@@ -45,6 +45,13 @@
   whoever defined it: a veto at the plain yield it is parked at, the begin, the end, and
   `err interrupted by a reload` for one whose point the new code no longer has. A cancel
   is `bco_terminate`, so the cleanup section runs.
+- A command reads its arguments with the reader (`bgame_rc_make_reader`), whose first failure
+  sticks: the reads after it give 0 and a loop on `BGAME_RC_ARGS_MORE` ends, so one test
+  of `bgame_rc_args_state` before the values are used covers every argument. The test is
+  `!= BGAME_RC_ARGS_DONE` and not `== BGAME_RC_ARGS_ERR`, since an extra argument leaves
+  the state at `MORE`. An argument is a whole word. What is the rest of the line (a text, a path, a
+  name) stays with `bgame_rc_args`, and so does `video_start`, whose path may have spaces
+  and whose rate is therefore looked for from the end.
 - Its state is on the heap with only the pointer persisted: a persisted static is copied
   into the new module's variable, so its address moves, and a coroutine holds its call
   as an argument.

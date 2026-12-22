@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <autolist.h>
 #include <bmacro.h>
 #include <bfmt.h>
@@ -33,6 +34,22 @@ typedef enum {
 } bgame_rc_clock_t;
 
 typedef struct bgame_rc_call_s bgame_rc_call_t;
+
+typedef struct {
+	const char* chars;
+	int len;
+} bgame_rc_word_t;
+
+typedef struct {
+	const char* pos;
+	bool failed;
+} bgame_rc_reader_t;
+
+typedef enum {
+	BGAME_RC_ARGS_MORE,
+	BGAME_RC_ARGS_DONE,
+	BGAME_RC_ARGS_ERR,
+} bgame_rc_args_state_t;
 
 typedef struct bgame_rc_command_s {
 	const char* name;
@@ -114,6 +131,24 @@ bgame_rc_after_reload(void);
 
 const char*
 bgame_rc_args(const bgame_rc_call_t* call);
+
+bgame_rc_reader_t
+bgame_rc_make_reader(const bgame_rc_call_t* call);
+
+bgame_rc_args_state_t
+bgame_rc_args_state(const bgame_rc_reader_t* args);
+
+bgame_rc_word_t
+bgame_rc_read_word(bgame_rc_reader_t* args);
+
+int
+bgame_rc_read_int(bgame_rc_reader_t* args, int min, int max);
+
+uint64_t
+bgame_rc_read_uint(bgame_rc_reader_t* args, int base);
+
+double
+bgame_rc_read_number(bgame_rc_reader_t* args);
 
 double
 bgame_rc_clock(const bgame_rc_call_t* call, bgame_rc_clock_t clock);

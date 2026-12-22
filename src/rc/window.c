@@ -1,6 +1,6 @@
 #include <bgame/rc.h>
 #include <cute_app.h>
-#include <stdlib.h>
+#include <limits.h>
 #include "input.h"
 
 typedef struct {
@@ -13,18 +13,14 @@ static bgame_rc_status_t
 rc_window_size(bgame_rc_call_t* call) {
 	rc_window_size_t* size = bgame_rc_state(call, sizeof(rc_window_size_t));
 	if (!size->asked) {
-		const char* text = bgame_rc_args(call);
-		char* end;
-		long width = strtol(text, &end, 10);
-		bool valid = end != text;
-		text = end;
-		long height = strtol(text, &end, 10);
-		valid = valid && end != text && *end == '\0' && width > 0 && height > 0;
-		if (!valid) { return bgame_rc_err(call, "usage: window_size <width> <height>"); }
+		bgame_rc_reader_t args = bgame_rc_make_reader(call);
+		int width = bgame_rc_read_int(&args, 1, INT_MAX);
+		int height = bgame_rc_read_int(&args, 1, INT_MAX);
+		if (bgame_rc_args_state(&args) != BGAME_RC_ARGS_DONE) { return bgame_rc_err(call, "usage: window_size <width> <height>"); }
 
 		size->asked = true;
-		size->width = (int)width;
-		size->height = (int)height;
+		size->width = width;
+		size->height = height;
 		cf_app_set_size(size->width, size->height);
 		return BGAME_RC_PENDING;
 	}
