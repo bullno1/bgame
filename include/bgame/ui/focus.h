@@ -43,26 +43,27 @@ typedef enum {
 } bgame_ui_focus_dir_t;
 
 /*! Bits for @ref bgame_ui_focus_t::flags */
-typedef enum {
-	/*! This element is only declared for the layout, skipped by navigation */
-	BGAME_UI_FOCUS_DISABLED  = 1 << 0,
-	/*! Focused when this element appears */
-	BGAME_UI_FOCUS_AUTOFOCUS = 1 << 1,
-	/*! The child a group hands focus to when it has none remembered */
-	BGAME_UI_FOCUS_DEFAULT   = 1 << 2,
-	/*! Keep navigation and focus inside the group while present */
-	BGAME_UI_FOCUS_MODAL     = 1 << 3,
-	/**
-	 * A group that is also a target. Becomes modal once entered
-	 *
-	 * Pointer navigation skips the group and focus directly on the children.
-	 */
-	BGAME_UI_FOCUS_ENTERABLE = 1 << 4,
-	/*! Left and right wrap around inside this group */
-	BGAME_UI_FOCUS_WRAP_H    = 1 << 5,
-	/*! Up and down wrap around inside this group */
-	BGAME_UI_FOCUS_WRAP_V    = 1 << 6,
-} bgame_ui_focus_flag_t;
+#define BGAME_UI_FOCUS_FLAGS(X) \
+	/*! This element is only declared for the layout, skipped by navigation */ \
+	X(BGAME_UI_FOCUS_DISABLED) \
+	/*! Focused when this element appears */ \
+	X(BGAME_UI_FOCUS_AUTOFOCUS) \
+	/*! The child a group hands focus to when it has none remembered */ \
+	X(BGAME_UI_FOCUS_DEFAULT) \
+	/*! Keep navigation and focus inside the group while present */ \
+	X(BGAME_UI_FOCUS_MODAL) \
+	/** \
+	 * A group that is also a target. Becomes modal once entered \
+	 * \
+	 * Pointer navigation skips the group and focus directly on the children. \
+	 */ \
+	X(BGAME_UI_FOCUS_ENTERABLE) \
+	/*! Left and right wrap around inside this group */ \
+	X(BGAME_UI_FOCUS_WRAP_H) \
+	/*! Up and down wrap around inside this group */ \
+	X(BGAME_UI_FOCUS_WRAP_V)
+
+BMASK_ENUM(BGAME_UI_FOCUS_FLAGS)
 
 /*! How the pointer moves the focus */
 typedef enum {

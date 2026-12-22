@@ -232,6 +232,9 @@
   peer of another user is refused at accept. A path that nothing answers on is a stale
   file and is replaced, and the file is removed at stop. Every other platform gets a
   start that warns and answers false; `src/rc/windows.c`, a named pipe, is not written.
+  The layer also connects, for a client in another bgame app (`bgame-inspector`), and
+  `bgame_rc_endpoint` names what was bound in the form a client takes, `@` before an
+  abstract name.
 - Checked two ways, no standing test: a headless driver linked against `libbgame.a` with
   a Python client for the protocol and the events, and the real loader and the game for
   a reload. A unit of such a driver that defines a coroutine is compiled with

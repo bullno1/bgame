@@ -13,6 +13,7 @@ set(SOURCES
 	"src/allocator/frame.c"
 	"src/allocator/cute_framework.c"
 	"src/entrypoint.c"
+	"src/editor.c"
 	"src/app.c"
 	"src/scene.c"
 	"src/shader.c"
@@ -74,6 +75,11 @@ compile_draw_shader(
 )
 
 add_library(bgame STATIC "${SOURCES}")
+if (TARGET bgame-inspector)
+	set_source_files_properties(src/rc/ui.c src/ui/inspect_imgui.c PROPERTIES COMPILE_DEFINITIONS
+		"BGAME_INSPECTOR_PATH=\"$<TARGET_FILE:$<IF:$<BOOL:${RELOADABLE}>,bgame-inspector-loader,bgame-inspector>>\""
+	)
+endif ()
 target_compile_definitions(bgame PUBLIC BGAME_RELOADABLE=$<IF:$<BOOL:${RELOADABLE}>,1,0>)
 target_include_directories(bgame PUBLIC include)
 set_target_properties(bgame PROPERTIES POSITION_INDEPENDENT_CODE "${RELOADABLE}")

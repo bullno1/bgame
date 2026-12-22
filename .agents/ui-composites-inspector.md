@@ -45,8 +45,12 @@
   enough to be cut were not on screen. It shows a path through `bgame_project_file`,
   which finds the project root from the entry point as the log's init does
   (`BGAME_ENTRY_DEPTH_IN_PROJECT`); the editor command still gets the full path. The
-  inspector's "Open" button logs `file:line` and runs the command in the `BGAME_EDITOR`
-  environment variable when it is set (never through the clipboard: SDL3's X11 refusal of
+  inspector's "Open" button goes to `bgame_open_in_editor`, bgame's and not the UI's so
+  that any tool with a source location can use it, which logs `file:line` and runs the
+  command in the `BGAME_EDITOR` environment variable when it is set. It takes a path
+  relative to the project root as well, the form `ui_tree` writes, and resolves it
+  (`bgame_project_path`) before the command or the web server sees it, since the server
+  checks a real path (never through the clipboard: SDL3's X11 refusal of
   an unknown target leaves the target atom None, and an Xt client such as vim then
   discards the reply and waits out its 2 to 3 s timeout on every `+` read while the game
   owns the selection); `BGAME_UI_PICK_EDIT` documents its form and has templates for
@@ -88,8 +92,8 @@
   Vue use "portal" for the opposite, content escaping the parent's subtree, which here
   is a floating element attached to the root. The modal and the presence open no
   composite root, so their children are the caller's without an outlet.
-- Picking is driven by the game: its "Pick" button and F11 call
-  `bgame_ui_inspect_pick_start` with flags (`bgame_ui_pick_flag_t`) and bgame reads the
+- Picking is started from the inspector's "Pick" button only, by the user's decision (the
+  game's F11 for it was taken out), which calls `bgame_ui_inspect_pick_start` with flags (`BGAME_UI_PICK_FLAGS`) and bgame reads the
   pointer for it in `bgame_ui_layout_begin`, hiding the pointer from the
   UI meanwhile unless `PASS_POINTER` is set, so the locking click activates nothing.
   A pick wants what is drawn, hover what can be interacted with, so while one is in
@@ -104,15 +108,65 @@
   through `ui_frame`, has to check for a pick too.
   bgame draws only the tree and properties; the selection is highlighted while picking or
   while they are drawn.
-- The default renderer is a function of a view to what the user did
-  (`bgame_ui_inspect_draw`): it reads no state of the live UI and changes none, and
-  `bgame_ui_inspect` builds the view, draws it and applies the result. That is so a
-  renderer in another process draws the same panel from a tree it was sent, where the
-  live calls would read that process's own empty tree. The result is applied after the
-  draw, so a click shows in the rows drawn after it a frame later. Checked by sweeping
-  clicks over the panel with no window, against the renderer from before the split
-  compiled ahead of the archive: the same hover, selection and editor runs at every
-  step.
+- The dear imgui inspector (`inspect_imgui.h`) is a renderer with no data of the UI: what
+  it reads and what it does goes through a target of callbacks, bgame's local one for the
+  app's own UI or the remote inspector's, which sends commands. That is so one panel
+  serves both, where the live calls would read the remote process's own empty tree. It
+  was a function of a view to a result applied after the draw first; the user chose the
+  callbacks, through which a click takes effect at once and the external actions (the
+  editor, a pick, a detach) go the same way as the rest. A NULL `detach` is no Detach
+  button, and the local target has one only where `bgame-inspector` is built. Its state
+  is opaque and outlives the module, so a target's callbacks are wrapped with
+  `BGAME_FN_WRAPPER`, and a change of the state's layout needs a restart, which the
+  renderer says in place of the panel. The pick options live in that state and are not
+  saved, by the user's decision, with opening in the editor on. Checked by sweeping clicks
+  over the panel with no window, the renderer compiled with `BGAME_RELOADABLE=0` ahead of
+  the archive since an unbound bsfn stub is NULL: selection, hover, picks from the button,
+  and a pick locked on a fresh state opening the editor.
+- An enum of the UI that is written or read as text is an X list, `BENUM` for a value and
+  `BMASK_ENUM` for flags, by the user's review: a name function per enum was repeated at
+  every end (rc's JSON, the renderer, the remote inspector's parser). A member is written
+  as its name without the prefix (`BGAME_UI_ENUM_NAME`, so `ui_tree` has `VALUE` and
+  `CENTER`) and read by expanding the list and comparing; `ui_pick` takes the flags so, in
+  any case, like the input commands' button names. A member's doc comment sits in the
+  list, continued like the rest of the macro. `bgame_ui_sizing_name` stays a function: it
+  names a combination of basis and grow, not a member.
+- The remote inspector is `bgame-inspector` in `tools`, the same renderer in a window of
+  its own for a cramped screen, started by `bgame_ui_inspect_remote` against the app's
+  remote control channel (`rc.md`). It is a bgame app and not a plain tool like
+  `bgame-shaderc`: a plain executable cannot use bgame's entry point with the archive of
+  a reloadable build, and without it has no frame arena behind `bgame_print`; as an app
+  it has all of bgame and reloads with the game when the renderer changes. The tree goes
+  as `ui_tree`'s JSON, polled one request at a time, and not through shared memory, which
+  would make the structs the contract between two processes that reload apart and add a
+  second form of the tree beside the one scripts read. So the tool fills `content.draw`
+  and `measure` with callbacks of its own that are never called, only tested, and drops
+  its tree on its own reload, since they point into the old module; the next poll
+  refills it. Starting the channel is the app's decision, and calling the function is
+  that decision, so it starts one when there is none. It starts nothing while a
+  connection subscribes to `ui_inspect`, which is how a tool still running from before a
+  restart of the game, and reconnected, is not doubled, nor for a moment after a launch,
+  before the new one has subscribed. That subscription is also the presence: while there
+  is one, rc shows the remote hover and highlights the selection every update, as a
+  renderer that calls `bgame_ui_inspect_hover` does. Hover keeps an element over 0 in a
+  frame, so the game's own panel open at the same time does not erase the remote one.
+  `open_in_editor`, rc's command for `bgame_open_in_editor` and kept out of the UI's
+  commands since nothing in it is the UI's, takes the file as `ui_tree` writes a
+  location, so the game runs `BGAME_EDITOR`, one launcher for both; the tool could not resolve the path,
+  its own project root being bgame's. The launch is SDL's background process, so
+  the tool outlives the game and reconnects to it; SDL sends a background process's
+  output to `/dev/null` even when told to inherit it, so a launched tool shows the
+  game's last refusal in its window, and only one started by hand logs. The tool takes
+  the game as `--connect` and serves a channel of its own with `--rc`, as an app does,
+  which is how a session drives it. Its name is `bgame-inspector` because CF's user
+  directory on Linux leaves the company out. `add_bgame_app` takes `NO_INSTALL` for it,
+  so a static build does not package it, and it is declared on Linux only, the one
+  transport. Checked with the game and the tool on SDL's offscreen driver, the session
+  having no compositor: clicks injected into the tool over its channel, read back as the
+  game's `ui_inspect` events, editor runs and screenshots of the highlight, a restart of
+  the game under a running tool and a reload of each. Not tried: the game's Detach button
+  (the same call as `ui_inspect_remote`), a window on a real display, so the saved
+  position, and any build but Linux.
 - A mistake in how the UI is declared flags the element instead of asserting, which is
   too strong under hot reload, or logging every frame: `bgame_ui_report(loc, message)`
   attaches a problem to the innermost open element, in the frame arena like

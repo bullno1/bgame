@@ -94,6 +94,9 @@ typedef struct bgame_rc_event_s {
 bool
 bgame_rc_start(bgame_rc_options_t options);
 
+const char*
+bgame_rc_endpoint(void);
+
 void
 bgame_rc_update(void);
 

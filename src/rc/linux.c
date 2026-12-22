@@ -110,6 +110,24 @@ bgame_rc_platform_accept(bgame_rc_handle_t listener, bgame_rc_handle_t* connecti
 	}
 }
 
+bool
+bgame_rc_platform_connect(const char* endpoint, bool is_path, bgame_rc_handle_t* connection) {
+	struct sockaddr_un address;
+	socklen_t length;
+	if (!make_address(endpoint, is_path, &address, &length)) { return false; }
+
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (fd < 0) { return false; }
+
+	if (connect(fd, (const struct sockaddr*)&address, length) != 0) {
+		close(fd);
+		return false;
+	}
+
+	*connection = to_handle(fd);
+	return true;
+}
+
 int
 bgame_rc_platform_read(bgame_rc_handle_t connection, void* data, int size) {
 	int fd = to_fd(connection);

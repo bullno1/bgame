@@ -64,7 +64,7 @@ a build script waits for.
   reload (`.agents/app-scenes.md`).
 - `src/*/gen` are shader headers a build generates into the source tree, ignored by git and
   shared by every build directory.
-- `tools` is `bgame-shaderc`, `emscripten` the web page's shell, `snippets` code to copy into
+- `tools` is `bgame-shaderc` and `bgame-inspector`, `emscripten` the web page's shell, `snippets` code to copy into
   a project.
 
 ## The notes and the game
@@ -95,8 +95,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
 - `.agents/ui-transitions-focus.md`: transitions and poses (enter, exit, move), opacity,
   tweens, presence, modals, focus and action routing, what a leaving subtree does with input.
 - `.agents/ui-composites-inspector.md`: writing a composite (the `_at` pair, owners, outlets),
-  declaration locations, the inspector, picking and `BGAME_EDITOR`, reporting a mistake in a
-  declaration (`bgame_ui_report`).
+  declaration locations, the inspector, the remote inspector (`bgame-inspector`), picking and
+  `BGAME_EDITOR`, reporting a mistake in a declaration (`bgame_ui_report`).
 - `.agents/sound.md`: defining and posting sounds and buses, falloff and pan, voices and the
   listener, what a reload keeps, recording what a game plays in a session.
 - `.agents/prefs.md`: declaring a preference (`BGAME_PREF_SECTION` and its groups), reading

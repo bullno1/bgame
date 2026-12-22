@@ -21,6 +21,9 @@ extern const bgame_app_t* bgame_entry_app;
 const char*
 bgame_project_file(const char* file);
 
+const char*
+bgame_project_path(const char* file);
+
 #if BGAME_RELOADABLE
 
 #define BGAME_ENTRYPOINT(APP) \

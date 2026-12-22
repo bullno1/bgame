@@ -96,6 +96,7 @@ typedef struct {
 	bgame_rc_handle_t listener;
 	int instance;
 	char identity[RC_ENDPOINT_MAX];
+	char endpoint[RC_ENDPOINT_MAX + 1];
 	int reloads;
 	uint64_t update_ticks;
 	uint64_t real_ticks;
@@ -807,6 +808,7 @@ bgame_rc_start(bgame_rc_options_t options) {
 	rc->listener = listener;
 	rc->instance = instance;
 	memcpy(rc->identity, identity, sizeof(identity));
+	snprintf(rc->endpoint, sizeof(rc->endpoint), "%s%s", options.endpoint != NULL ? "" : "@", endpoint);
 	for (int i = 0; i < RC_MAX_CONNECTIONS; ++i) {
 		rc->connections[i].coro = bgame_zalloc(bco_mem_size(RC_CORO_STACK), bgame_default_allocator);
 	}
@@ -832,6 +834,7 @@ bgame_rc_stop(void) {
 	}
 	bgame_rc_gamepad_stop();
 	bgame_rc_video_stop();
+	bgame_rc_ui_stop();
 
 	for (size_t i = 0; i < barray_len(rc->events); ++i) {
 		barray_free(rc->events[i].retained, bgame_default_allocator);
@@ -881,6 +884,13 @@ bgame_rc_update(void) {
 		rc_connection_t* connection = &rc->connections[i];
 		if (connection->handle != 0) { rc_update_connection(connection); }
 	}
+
+	bgame_rc_ui_update();
+}
+
+const char*
+bgame_rc_endpoint(void) {
+	return rc != NULL ? rc->endpoint : NULL;
 }
 
 void

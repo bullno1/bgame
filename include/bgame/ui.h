@@ -8,6 +8,9 @@
 #include <bfmt.h>
 #include <bgame/scope.h>
 #include <bgame/asset/translation.h>
+#include <bmacro.h>
+
+#define BGAME_UI_ENUM_NAME(PREFIX, NAME) ((NAME) + sizeof(#PREFIX))
 
 /*! The language the source text is written in, for its plural rules */
 #ifndef BGAME_UI_SOURCE_LANGUAGE
@@ -54,16 +57,17 @@ typedef struct {
  *
  * This type determines how this initial size is calculated.
  */
-typedef enum {
-	/*! Start with a size big enough to fit the element's own content (with padding) and its children */
-	BGAME_UI_BASIS_FIT = 0,
-	/*! Start from 0 */
-	BGAME_UI_BASIS_ZERO,
-	/*! Start with @ref bgame_ui_sizing_t::value as an absolute size */
-	BGAME_UI_BASIS_VALUE,
-	/*! Start with @ref bgame_ui_sizing_t::value as a portion of the parent's size */
-	BGAME_UI_BASIS_PERCENT,
-} bgame_ui_basis_t;
+#define BGAME_UI_BASES(X) \
+	/*! Start with a size big enough to fit the element's own content (with padding) and its children */ \
+	X(BGAME_UI_BASIS_FIT) \
+	/*! Start from 0 */ \
+	X(BGAME_UI_BASIS_ZERO) \
+	/*! Start with @ref bgame_ui_sizing_t::value as an absolute size */ \
+	X(BGAME_UI_BASIS_VALUE) \
+	/*! Start with @ref bgame_ui_sizing_t::value as a portion of the parent's size */ \
+	X(BGAME_UI_BASIS_PERCENT)
+
+BENUM(bgame_ui_basis, BGAME_UI_BASES)
 
 /**
  * How an element is sized
@@ -93,16 +97,18 @@ typedef struct {
 #define BUI_FIXED(V)   BUI_FLEX(.basis = BGAME_UI_BASIS_VALUE, .value = (V), .grow = 0.f)
 #define BUI_PERCENT(V) BUI_FLEX(.basis = BGAME_UI_BASIS_PERCENT, .value = (V), .grow = 0.f)
 
-typedef enum {
-	BGAME_UI_LEFT_TO_RIGHT = 0,
-	BGAME_UI_TOP_TO_BOTTOM,
-} bgame_ui_direction_t;
+#define BGAME_UI_DIRECTIONS(X) \
+	X(BGAME_UI_LEFT_TO_RIGHT) \
+	X(BGAME_UI_TOP_TO_BOTTOM)
 
-typedef enum {
-	BGAME_UI_ALIGN_START = 0,
-	BGAME_UI_ALIGN_CENTER,
-	BGAME_UI_ALIGN_END,
-} bgame_ui_align_t;
+BENUM(bgame_ui_direction, BGAME_UI_DIRECTIONS)
+
+#define BGAME_UI_ALIGNS(X) \
+	X(BGAME_UI_ALIGN_START) \
+	X(BGAME_UI_ALIGN_CENTER) \
+	X(BGAME_UI_ALIGN_END)
+
+BENUM(bgame_ui_align, BGAME_UI_ALIGNS)
 
 typedef struct {
 	bgame_ui_align_t x, y;
@@ -128,16 +134,17 @@ typedef struct {
 	CF_V2 offset;
 } bgame_ui_clip_t;
 
-typedef enum {
-	/*! Laid out in the flow */
-	BGAME_UI_ATTACH_NONE = 0,
-	/*! Over the parent */
-	BGAME_UI_ATTACH_PARENT,
-	/*! Over @ref bgame_ui_floating_t::target */
-	BGAME_UI_ATTACH_ELEMENT,
-	/*! Over the whole UI */
-	BGAME_UI_ATTACH_ROOT,
-} bgame_ui_attach_t;
+#define BGAME_UI_ATTACHES(X) \
+	/*! Laid out in the flow */ \
+	X(BGAME_UI_ATTACH_NONE) \
+	/*! Over the parent */ \
+	X(BGAME_UI_ATTACH_PARENT) \
+	/*! Over @ref bgame_ui_floating_t::target */ \
+	X(BGAME_UI_ATTACH_ELEMENT) \
+	/*! Over the whole UI */ \
+	X(BGAME_UI_ATTACH_ROOT)
+
+BENUM(bgame_ui_attach, BGAME_UI_ATTACHES)
 
 /*! Taken out of the flow and placed over something, drawn after it */
 typedef struct {
@@ -206,12 +213,13 @@ typedef struct {
 	bool exiting;
 } bgame_ui_transition_t;
 
-typedef enum {
-	BGAME_UI_TRANSITION_IDLE = 0,
-	BGAME_UI_TRANSITION_ENTERING,
-	BGAME_UI_TRANSITION_MOVING,
-	BGAME_UI_TRANSITION_EXITING,
-} bgame_ui_transition_phase_t;
+#define BGAME_UI_TRANSITION_PHASES(X) \
+	X(BGAME_UI_TRANSITION_IDLE) \
+	X(BGAME_UI_TRANSITION_ENTERING) \
+	X(BGAME_UI_TRANSITION_MOVING) \
+	X(BGAME_UI_TRANSITION_EXITING)
+
+BENUM(bgame_ui_transition_phase, BGAME_UI_TRANSITION_PHASES)
 
 typedef struct {
 	bgame_ui_transition_phase_t phase;
@@ -261,13 +269,14 @@ typedef struct {
 
 // Focus {{{
 
-typedef enum {
-	BGAME_UI_FOCUS_NONE = 0,
-	/*! Where focus can land */
-	BGAME_UI_FOCUS_TARGET,
-	/*! Scopes its children and remembers which was focused last */
-	BGAME_UI_FOCUS_GROUP,
-} bgame_ui_focus_kind_t;
+#define BGAME_UI_FOCUS_KINDS(X) \
+	X(BGAME_UI_FOCUS_NONE) \
+	/*! Where focus can land */ \
+	X(BGAME_UI_FOCUS_TARGET) \
+	/*! Scopes its children and remembers which was focused last */ \
+	X(BGAME_UI_FOCUS_GROUP)
+
+BENUM(bgame_ui_focus_kind, BGAME_UI_FOCUS_KINDS)
 
 /*! Flags and actions as in bgame/ui/focus.h */
 typedef struct {

@@ -39,6 +39,12 @@ bgame_rc_gamepad_selection(struct bgame_rc_call_s* call);
 void
 bgame_rc_gamepad_stop(void);
 
+void
+bgame_rc_ui_update(void);
+
+void
+bgame_rc_ui_stop(void);
+
 #if BGAME_RC_VIDEO_SUPPORTED
 
 void
@@ -70,6 +76,9 @@ bgame_rc_platform_close_listener(bgame_rc_handle_t listener);
 bool
 bgame_rc_platform_accept(bgame_rc_handle_t listener, bgame_rc_handle_t* connection);
 
+bool
+bgame_rc_platform_connect(const char* endpoint, bool is_path, bgame_rc_handle_t* connection);
+
 int
 bgame_rc_platform_read(bgame_rc_handle_t connection, void* data, int size);
 
@@ -97,6 +106,14 @@ bgame_rc_platform_close_listener(bgame_rc_handle_t listener) {
 static inline bool
 bgame_rc_platform_accept(bgame_rc_handle_t listener, bgame_rc_handle_t* connection) {
 	(void)listener;
+	(void)connection;
+	return false;
+}
+
+static inline bool
+bgame_rc_platform_connect(const char* endpoint, bool is_path, bgame_rc_handle_t* connection) {
+	(void)endpoint;
+	(void)is_path;
 	(void)connection;
 	return false;
 }

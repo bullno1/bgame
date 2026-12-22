@@ -55,3 +55,7 @@ if (EMSCRIPTEN)
 		-sALLOW_MEMORY_GROWTH=1
 	)
 endif ()
+
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+	add_bgame_app(bgame-inspector "${CMAKE_CURRENT_SOURCE_DIR}/inspector.c" NO_INSTALL)
+endif ()

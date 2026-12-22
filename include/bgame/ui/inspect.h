@@ -3,39 +3,40 @@
 
 #include "../ui.h"
 
-typedef enum {
-	/*! Stop at the next left press, with what is under the pointer selected */
-	BGAME_UI_PICK_LOCK_ON_CLICK = 1 << 0,
-	/*! Stop at the next right press, with the selection from before the pick */
-	BGAME_UI_PICK_CANCEL_ON_ALT = 1 << 1,
-	/*! Skip anonymous elements */
-	BGAME_UI_PICK_NAMED         = 1 << 2,
-	/*! Let the UI see the pointer while picking. */
-	BGAME_UI_PICK_PASS_POINTER  = 1 << 3,
-	/**
-	 * On lock, open the picked element's declaration with the editor command
-	 *
-	 * The command is built from the `BGAME_EDITOR` environment variable, processed
-	 * as follow:
-	 *
-	 * * The string is split by white space into separate arguments
-	 * * Double quotes group tokens into a single argument
-	 * * `{file}` and `{line}` are substituted with the actual source location
-	 *
-	 * It is then executed without a shell.
-	 * Example templates for popular editors:
-	 *
-	 *   * vim: `vim --servername GAME --remote-silent "+{line}|set cursorline|normal! $" {file}`
-	 *     for a vim instance started with `--servername GAME`
-	 *   * nvim: `nvim --server /tmp/nvim.sock --remote-send "<C-\><C-N>:silent drop {file} | {line}<CR>"`
-	 *     for a nvim instance started with `--listen /tmp/nvim.sock`
-	 *   * emacs: `emacsclient -n +{line} {file}`
-	 *   * vscode: `code --goto {file}:{line}`
-	 */
-	BGAME_UI_PICK_EDIT          = 1 << 4,
-	/*! Pick what a composite declares rather than the composite */
-	BGAME_UI_PICK_DEEP          = 1 << 5,
-} bgame_ui_pick_flag_t;
+#define BGAME_UI_PICK_FLAGS(X) \
+	/*! Stop at the next left press, with what is under the pointer selected */ \
+	X(BGAME_UI_PICK_LOCK_ON_CLICK) \
+	/*! Stop at the next right press, with the selection from before the pick */ \
+	X(BGAME_UI_PICK_CANCEL_ON_ALT) \
+	/*! Skip anonymous elements */ \
+	X(BGAME_UI_PICK_NAMED) \
+	/*! Let the UI see the pointer while picking. */ \
+	X(BGAME_UI_PICK_PASS_POINTER) \
+	/** \
+	 * On lock, open the picked element's declaration with the editor command \
+	 * \
+	 * The command is built from the `BGAME_EDITOR` environment variable, processed \
+	 * as follow: \
+	 * \
+	 * * The string is split by white space into separate arguments \
+	 * * Double quotes group tokens into a single argument \
+	 * * `{file}` and `{line}` are substituted with the actual source location \
+	 * \
+	 * It is then executed without a shell. \
+	 * Example templates for popular editors: \
+	 * \
+	 *   * vim: `vim --servername GAME --remote-silent "+{line}|set cursorline|normal! $" {file}` \
+	 *     for a vim instance started with `--servername GAME` \
+	 *   * nvim: `nvim --server /tmp/nvim.sock --remote-send "<C-\><C-N>:silent drop {file} | {line}<CR>"` \
+	 *     for a nvim instance started with `--listen /tmp/nvim.sock` \
+	 *   * emacs: `emacsclient -n +{line} {file}` \
+	 *   * vscode: `code --goto {file}:{line}` \
+	 */ \
+	X(BGAME_UI_PICK_EDIT) \
+	/*! Pick what a composite declares rather than the composite */ \
+	X(BGAME_UI_PICK_DEEP)
+
+BMASK_ENUM(BGAME_UI_PICK_FLAGS)
 
 /*! Select what is under the pointer, every frame, until stopped or a flag ends it. The selection is highlighted meanwhile. */
 void
@@ -66,10 +67,6 @@ bgame_ui_inspect_select(bgame_ui_id_t id);
  */
 bool
 bgame_ui_inspect_edit(bgame_ui_id_t id);
-
-/*! @ref bgame_ui_inspect_edit for a location, false for one without a file */
-bool
-bgame_ui_inspect_open(bgame_ui_loc_t loc);
 
 typedef struct bgame_ui_inspect_node_s bgame_ui_inspect_node_t;
 typedef struct bgame_ui_inspect_problem_s bgame_ui_inspect_problem_t;
@@ -147,36 +144,7 @@ bgame_ui_inspect_hover(bgame_ui_id_t id);
 const char*
 bgame_ui_sizing_name(const bgame_ui_sizing_t* sizing);
 
-const char*
-bgame_ui_basis_name(bgame_ui_basis_t basis);
-
-const char*
-bgame_ui_align_name(bgame_ui_align_t align);
-
-const char*
-bgame_ui_attach_name(bgame_ui_attach_t attach);
-
-const char*
-bgame_ui_transition_phase_name(bgame_ui_transition_phase_t phase);
-
-typedef struct {
-	const bgame_ui_inspect_node_t* tree;
-	bgame_ui_id_t selected;
-	int num_commands;
-} bgame_ui_inspect_view_t;
-
-typedef struct {
-	bgame_ui_id_t hovered;
-	bool select;
-	bgame_ui_id_t selected;
-	bgame_ui_loc_t open;
-} bgame_ui_inspect_input_t;
-
-bgame_ui_inspect_input_t
-bgame_ui_inspect_draw(bgame_ui_inspect_view_t view);
-
-/*! The default renderer: the tree and the selection's properties with dear imgui */
-void
-bgame_ui_inspect(void);
+bool
+bgame_ui_inspect_remote(void);
 
 #endif

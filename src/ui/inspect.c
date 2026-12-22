@@ -1,25 +1,9 @@
 #include "internal.h"
 #include <bgame/reloadable.h>
 #include <bgame/allocator/frame.h>
+#include <bgame/editor.h>
 #include <bfmt_log.h>
 #include <string.h>
-#include <SDL3/SDL_stdinc.h>
-// The web has no processes to spawn: the page asks the server that serves it
-#ifdef __EMSCRIPTEN__
-#include <emscripten/em_js.h>
-#else
-#include <SDL3/SDL_process.h>
-#include <SDL3/SDL_properties.h>
-#include <SDL3/SDL_error.h>
-#endif
-
-/*! The editor command, with `{file}` and `{line}` */
-#ifndef BGAME_UI_EDITOR_ENV
-#define BGAME_UI_EDITOR_ENV "BGAME_EDITOR"
-#endif
-
-#define MAX_EDITOR_ARGS 32
-
 BGAME_VAR(bgame_ui_id_t, ui_inspect_selected) = 0;
 BGAME_VAR(bool, ui_inspect_picking) = false;
 BGAME_VAR(uint32_t, ui_inspect_pick_flags) = 0;
@@ -33,7 +17,6 @@ static bgame_ui_id_t ui_inspect_picked = 0;
 /*! A renderer called @ref bgame_ui_inspect_hover this frame */
 static bool ui_inspect_shown = false;
 
-static void open_in_editor(bgame_ui_loc_t loc);
 
 bgame_ui_id_t
 bgame_ui_inspect_highlight(void) {
@@ -54,7 +37,7 @@ bgame_ui_inspect_active(void) {
 void
 bgame_ui_inspect_hover(bgame_ui_id_t id) {
 	ui_inspect_shown = true;
-	ui_inspect_hovered = id;
+	if (id != 0) { ui_inspect_hovered = id; }
 }
 
 // Picking {{{
@@ -150,97 +133,11 @@ bgame_ui_inspect_edit(bgame_ui_id_t id) {
 	if (tree == NULL || id == 0) { return false; }
 	bgame_ui_node_t* const* slot = bhamt_get(&tree->index, id);
 	if (slot == NULL) { return false; }
-	return bgame_ui_inspect_open((*slot)->loc);
-}
-
-bool
-bgame_ui_inspect_open(bgame_ui_loc_t loc) {
-	if (loc.file == NULL) { return false; }
-	open_in_editor(loc);
-	return true;
+	return bgame_open_in_editor((*slot)->loc.file, (*slot)->loc.line);
 }
 
 // }}}
 
-// Jumping to the code {{{
-
-#ifndef __EMSCRIPTEN__
-
-/*! Whitespace separates arguments, double quotes group them */
-static int
-split_command(char* text, size_t size, bgame_ui_loc_t loc, const char** args) {
-	int count = 0;
-	size_t i = 0;
-	while (i < size && count < MAX_EDITOR_ARGS - 1) {
-		while (i < size && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) { ++i; }
-		if (i >= size) { break; }
-		size_t start;
-		if (text[i] == '"') {
-			start = ++i;
-			while (i < size && text[i] != '"') { ++i; }
-		} else {
-			start = i;
-			while (i < size && text[i] != ' ' && text[i] != '\t' && text[i] != '\r' && text[i] != '\n') { ++i; }
-		}
-		text[i++] = '\0';
-		args[count++] = bgame_template(
-			text + start,
-			bfmt_named(file, loc.file),
-			bfmt_named(line, loc.line)
-		).chars;
-	}
-	args[count] = NULL;
-	return count;
-}
-
-#else
-
-/*! The dev server (`cmd/web/run`) runs the editor command for the page */
-EM_JS(void, bgame_ui__request_editor, (const char* file, int line), {
-	var url = '/__open-in-editor?file=' + encodeURIComponent(UTF8ToString(file)) + '&line=' + line;
-	fetch(url, { method: 'POST' }).then(function (response) {
-		if (!response.ok) {
-			response.text().then(function (text) { console.warn('Could not open the editor: ' + text); });
-		}
-	}).catch(function (error) {
-		console.warn('Could not open the editor: ' + error);
-	});
-})
-
-#endif
-
-/*! Logs the location, then runs the editor command when the user set one */
-static void
-open_in_editor(bgame_ui_loc_t loc) {
-	if (loc.file == NULL) { return; }
-	BFMT_INFO(loc.file, ":", loc.line);
-
-#ifdef __EMSCRIPTEN__
-	bgame_ui__request_editor(loc.file, loc.line);
-#else
-	const char* command = SDL_getenv(BGAME_UI_EDITOR_ENV);
-	if (command == NULL) { return; }
-	size_t size = strlen(command);
-	char* text = bgame_alloc_for_frame(size + 1, _Alignof(char));
-	memcpy(text, command, size + 1);
-	const char* args[MAX_EDITOR_ARGS];
-	int count = split_command(text, size, loc, args);
-	if (count == 0) { return; }
-
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void*)args);
-	SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-	SDL_Process* process = SDL_CreateProcessWithProperties(props);
-	SDL_DestroyProperties(props);
-	if (process == NULL) {
-		BFMT_ERROR("Could not run ", args[0], ": ", SDL_GetError());
-		return;
-	}
-	SDL_DestroyProcess(process);
-#endif
-}
-
-// }}}
 
 // Names {{{
 
@@ -253,49 +150,6 @@ bgame_ui_sizing_name(const bgame_ui_sizing_t* sizing) {
 		case BGAME_UI_BASIS_ZERO: return "flex";
 		case BGAME_UI_BASIS_VALUE: return "fixed";
 		case BGAME_UI_BASIS_PERCENT: return "percent";
-	}
-	return "?";
-}
-
-const char*
-bgame_ui_basis_name(bgame_ui_basis_t basis) {
-	switch (basis) {
-		case BGAME_UI_BASIS_FIT: return "fit";
-		case BGAME_UI_BASIS_ZERO: return "zero";
-		case BGAME_UI_BASIS_VALUE: return "value";
-		case BGAME_UI_BASIS_PERCENT: return "percent";
-	}
-	return "?";
-}
-
-const char*
-bgame_ui_align_name(bgame_ui_align_t align) {
-	switch (align) {
-		case BGAME_UI_ALIGN_START: return "start";
-		case BGAME_UI_ALIGN_CENTER: return "center";
-		case BGAME_UI_ALIGN_END: return "end";
-	}
-	return "?";
-}
-
-const char*
-bgame_ui_attach_name(bgame_ui_attach_t attach) {
-	switch (attach) {
-		case BGAME_UI_ATTACH_NONE: return "none";
-		case BGAME_UI_ATTACH_PARENT: return "parent";
-		case BGAME_UI_ATTACH_ELEMENT: return "element";
-		case BGAME_UI_ATTACH_ROOT: return "root";
-	}
-	return "?";
-}
-
-const char*
-bgame_ui_transition_phase_name(bgame_ui_transition_phase_t phase) {
-	switch (phase) {
-		case BGAME_UI_TRANSITION_IDLE: return "idle";
-		case BGAME_UI_TRANSITION_ENTERING: return "entering";
-		case BGAME_UI_TRANSITION_MOVING: return "moving";
-		case BGAME_UI_TRANSITION_EXITING: return "exiting";
 	}
 	return "?";
 }

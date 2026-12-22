@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <bgame/reloadable.h>
 #include <bgame/allocator.h>
+#include <bgame/allocator/frame.h>
 #include <string.h>
 #include <bmacro.h>
 #include <barray.h>
@@ -50,8 +51,8 @@ project_prefix_len(const char* entry) {
 	return depth == 0 && i >= 0 ? (size_t)i + 1 : 0;
 }
 
-const char*
-bgame_project_file(const char* file) {
+static size_t
+bgame_project_prefix(void) {
 	// The entry file changes with the module, so the prefix is kept per pointer
 	static const char* entry = NULL;
 	static size_t prefix_len = 0;
@@ -59,9 +60,29 @@ bgame_project_file(const char* file) {
 		entry = bgame_entry_file;
 		prefix_len = project_prefix_len(entry);
 	}
+	return prefix_len;
+}
+
+const char*
+bgame_project_file(const char* file) {
+	size_t prefix_len = bgame_project_prefix();
 	if (file == NULL) { return NULL; }
-	if (prefix_len > 0 && strncmp(file, entry, prefix_len) == 0) { return file + prefix_len; }
+	if (prefix_len > 0 && strncmp(file, bgame_entry_file, prefix_len) == 0) { return file + prefix_len; }
 	return file;
+}
+
+static bool
+is_absolute_path(const char* file) {
+	bool drive = ((file[0] >= 'A' && file[0] <= 'Z') || (file[0] >= 'a' && file[0] <= 'z')) && file[1] == ':';
+	return file[0] == '/' || file[0] == '\\' || drive;
+}
+
+const char*
+bgame_project_path(const char* file) {
+	size_t prefix_len = bgame_project_prefix();
+	if (file == NULL) { return NULL; }
+	if (prefix_len == 0 || is_absolute_path(file)) { return file; }
+	return bgame_print(bfmt(bgame_entry_file, { .precision = bfmt_precision((int)prefix_len) }), file).chars;
 }
 
 #if BGAME_RELOADABLE
