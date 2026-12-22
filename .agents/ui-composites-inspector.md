@@ -129,7 +129,7 @@
   as its name without the prefix (`BGAME_UI_ENUM_NAME`, so `ui_tree` has `VALUE` and
   `CENTER`) and read by expanding the list and comparing; `ui_pick` takes the flags so, in
   any case, like the input commands' button names. A member's doc comment sits in the
-  list, continued like the rest of the macro. `bgame_ui_sizing_name` stays a function: it
+  list, continued like the rest of the macro. The renderer's `sizing_name` is a function: it
   names a combination of basis and grow, not a member.
 - The remote inspector is `bgame-inspector` in `tools`, the same renderer in a window of
   its own for a cramped screen, started by `bgame_ui_inspect_remote` against the app's
@@ -146,7 +146,14 @@
   that decision, so it starts one when there is none. It starts nothing while a
   connection subscribes to `ui_inspect`, which is how a tool still running from before a
   restart of the game, and reconnected, is not doubled, nor for a moment after a launch,
-  before the new one has subscribed. That subscription is also the presence: while there
+  before the new one has subscribed. `bgame_ui_inspect_remote_state` tells an app the same,
+  so a panel of its own can hide while the tool has the inspector and come back when it is
+  closed. The end of the subscription is the closure and the tool sends no goodbye, since a
+  crash would not send one; a reload of either side keeps the connection and is not a
+  closure. The launch counts as present, so the panel hides at the click on Detach, and it
+  is forgotten once the tool has subscribed, or a tool closed right after its start would
+  keep the panel away. Any connection that subscribes counts, a script's too.
+  That subscription is also the presence in rc: while there
   is one, rc shows the remote hover and highlights the selection every update, as a
   renderer that calls `bgame_ui_inspect_hover` does. Hover keeps an element over 0 in a
   frame, so the game's own panel open at the same time does not erase the remote one.
@@ -164,9 +171,9 @@
   transport. Checked with the game and the tool on SDL's offscreen driver, the session
   having no compositor: clicks injected into the tool over its channel, read back as the
   game's `ui_inspect` events, editor runs and screenshots of the highlight, a restart of
-  the game under a running tool and a reload of each. Not tried: the game's Detach button
-  (the same call as `ui_inspect_remote`), a window on a real display, so the saved
-  position, and any build but Linux.
+  the game under a running tool and a reload of each; and in a headless compositor, the
+  game's panel across a Detach and the end of the tool. Not tried: a window on a real
+  display, so the saved position, and any build but Linux.
 - A mistake in how the UI is declared flags the element instead of asserting, which is
   too strong under hot reload, or logging every frame: `bgame_ui_report(loc, message)`
   attaches a problem to the innermost open element, in the frame arena like

@@ -139,23 +139,6 @@ bgame_ui_inspect_edit(bgame_ui_id_t id) {
 // }}}
 
 
-// Names {{{
-
-const char*
-bgame_ui_sizing_name(const bgame_ui_sizing_t* sizing) {
-	if (sizing->grow == 1.f && sizing->basis == BGAME_UI_BASIS_ZERO) { return "grow"; }
-	if (sizing->grow != 0.f) { return "flex"; }
-	switch (sizing->basis) {
-		case BGAME_UI_BASIS_FIT: return "fit";
-		case BGAME_UI_BASIS_ZERO: return "flex";
-		case BGAME_UI_BASIS_VALUE: return "fixed";
-		case BGAME_UI_BASIS_PERCENT: return "percent";
-	}
-	return "?";
-}
-
-// }}}
-
 // Nodes {{{
 
 static void

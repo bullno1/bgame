@@ -21,6 +21,18 @@ typedef struct {
 bgame_ui_inspect_target_t
 bgame_ui_inspect_local_target(void);
 
+typedef enum {
+	BGAME_UI_INSPECT_REMOTE_NONE,
+	BGAME_UI_INSPECT_REMOTE_STARTING,
+	BGAME_UI_INSPECT_REMOTE_ATTACHED,
+} bgame_ui_inspect_remote_state_t;
+
+bool
+bgame_ui_inspect_remote(void);
+
+bgame_ui_inspect_remote_state_t
+bgame_ui_inspect_remote_state(void);
+
 typedef struct bgame_ui_imgui_inspector_s bgame_ui_imgui_inspector_t;
 
 bgame_ui_imgui_inspector_t*

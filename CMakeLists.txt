@@ -76,7 +76,7 @@ compile_draw_shader(
 
 add_library(bgame STATIC "${SOURCES}")
 if (TARGET bgame-inspector)
-	set_source_files_properties(src/rc/ui.c src/ui/inspect_imgui.c PROPERTIES COMPILE_DEFINITIONS
+	set_source_files_properties(src/ui/inspect_imgui.c PROPERTIES COMPILE_DEFINITIONS
 		"BGAME_INSPECTOR_PATH=\"$<TARGET_FILE:$<IF:$<BOOL:${RELOADABLE}>,bgame-inspector-loader,bgame-inspector>>\""
 	)
 endif ()

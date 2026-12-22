@@ -7,13 +7,9 @@
 #include <bfmt_log.h>
 #include <cute_app.h>
 #include <cute_input.h>
-#include <cute_time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_process.h>
-#include <SDL3/SDL_properties.h>
-#include <SDL3/SDL_error.h>
 #include "input.h"
 #include "internal.h"
 
@@ -33,10 +29,7 @@ typedef struct {
 	bgame_ui_id_t selected;
 	bool picking;
 	bgame_ui_id_t hovered;
-	uint64_t launched_at;
 } rc_ui_t;
-
-#define RC_UI_LAUNCH_GUARD_SECONDS 3.
 
 BGAME_PRIVATE_VAR(bgame_rc_ui, rc_ui_t, rc_ui)
 
@@ -684,50 +677,4 @@ rc_ui_pick_stop(bgame_rc_call_t* call) {
 BGAME_RC_COMMAND(ui_pick_stop,
 	.help = "ui_pick_stop: stop the inspector's pick, keeping the selection it has",
 	.run = rc_ui_pick_stop,
-);
-
-bool
-bgame_ui_inspect_remote(void) {
-#ifndef BGAME_INSPECTOR_PATH
-	BFMT_WARN("The remote inspector is not built for this platform");
-	return false;
-#else
-	if (!bgame_rc_start((bgame_rc_options_t){ 0 })) { return false; }
-	if (bgame_rc_subscribed(ui_inspect)) { return true; }
-
-	uint64_t now = cf_get_ticks();
-	double since = (double)(now - rc_ui.launched_at) / (double)cf_get_tick_frequency();
-	if (rc_ui.launched_at != 0 && since < RC_UI_LAUNCH_GUARD_SECONDS) { return true; }
-
-	const char* path = BGAME_INSPECTOR_PATH;
-	bgame_str_t connect = bgame_print("--connect=", bgame_rc_endpoint());
-	const char* args[] = { path, connect.chars, NULL };
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void*)args);
-	SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-	SDL_Process* process = SDL_CreateProcessWithProperties(props);
-	SDL_DestroyProperties(props);
-	if (process == NULL) {
-		BFMT_ERROR("Could not run the remote inspector ", path, ": ", SDL_GetError());
-		return false;
-	}
-
-	SDL_DestroyProcess(process);
-	rc_ui.launched_at = now;
-	BFMT_INFO("Remote inspector started for ", bgame_rc_endpoint());
-	return true;
-#endif
-}
-
-static bgame_rc_status_t
-rc_ui_inspect_remote(bgame_rc_call_t* call) {
-	if (bgame_rc_args(call)[0] != '\0') { return bgame_rc_err(call, "usage: ui_inspect_remote"); }
-
-	return bgame_ui_inspect_remote() ? BGAME_RC_OK : bgame_rc_err(call, "the remote inspector could not start, the log says why");
-}
-
-BGAME_RC_COMMAND(ui_inspect_remote,
-	.help = "ui_inspect_remote: start bgame-inspector against this channel as bgame_ui_inspect_remote does; "
-		"ok when one is already attached",
-	.run = rc_ui_inspect_remote,
 );

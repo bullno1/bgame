@@ -141,10 +141,4 @@ bgame_ui_inspect_find(const bgame_ui_inspect_node_t* tree, bgame_ui_id_t id);
 void
 bgame_ui_inspect_hover(bgame_ui_id_t id);
 
-const char*
-bgame_ui_sizing_name(const bgame_ui_sizing_t* sizing);
-
-bool
-bgame_ui_inspect_remote(void);
-
 #endif

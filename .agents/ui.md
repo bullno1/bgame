@@ -4,8 +4,10 @@ bgame's own layout library, which replaced clay. It manages boxes, hover and tra
 everything visible is a custom element's `content.draw`, drawn by `bgame_ui_render` from a
 frame-lived command array (`bgame_ui_commands`). The inspector is split the same way:
 `bgame_ui_inspect_tree` is last frame's tree (frame-lived, built on each call),
-`bgame_ui_inspect_hover` is the one write back, and `bgame_ui_inspect` is the default dear
-imgui renderer over them (F12, "UI"), the only unit of the UI library that includes imgui.
+`bgame_ui_inspect_hover` is the one write back, and `bgame_ui_imgui_inspector_render` is the
+default dear imgui renderer over them, in the only unit of the UI library that includes imgui.
+`inspect.h` holds the logic alone; what renders the tree, here or in the remote inspector,
+and what launches the latter is in `inspect_imgui.h`.
 
 - One tree per frame in the frame arena. The previous frame's
   tree is read for hover, `bgame_ui_bounds` (`bgame_ui_content_bounds` for the box inside

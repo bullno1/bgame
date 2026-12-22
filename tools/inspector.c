@@ -601,7 +601,7 @@ draw(void) {
 		if (inspector == NULL) {
 			ImGui_TextWrapped("A reload changed the inspector's state: restart it");
 		} else if (inspector->endpoint[0] == '\0') {
-			ImGui_TextWrapped("No game: start with --connect=<endpoint>, as bgame_ui_inspect_remote does");
+			ImGui_TextWrapped("No game: start with --connect=<endpoint>");
 		} else {
 			bool connected = inspector->handle != 0;
 			if (connected) {

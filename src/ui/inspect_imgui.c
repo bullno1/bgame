@@ -4,14 +4,25 @@
 #include <bgame/reloadable.h>
 #include <bgame/allocator.h>
 #include <bgame/allocator/frame.h>
+#include <bgame/rc.h>
+#include <bfmt_log.h>
+#include <cute_time.h>
 #include <dcimgui.h>
 #include <inttypes.h>
 #include <string.h>
+#include <SDL3/SDL_process.h>
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_error.h>
 
 #define PROBLEM_COLOR ((ImVec4){ 1.f, 0.35f, 0.35f, 1.f })
 #define PROBLEM_INSIDE_COLOR ((ImVec4){ 1.f, 0.7f, 0.3f, 1.f })
 #define ROW_DESCRIPTION_MAX 32
 #define DETAIL_DESCRIPTION_MAX 96
+#define REMOTE_LAUNCH_GUARD_SECONDS 3.
+
+BGAME_RC_DECLARE_EVENT(ui_inspect);
+
+BGAME_PRIVATE_VAR(bgame_ui_inspect_imgui, uint64_t, remote_launched_at)
 
 struct bgame_ui_imgui_inspector_s {
 	size_t size;
@@ -131,6 +142,19 @@ draw_problems(frame_t* frame) {
 	}
 }
 
+static const char*
+sizing_name(const bgame_ui_sizing_t* sizing) {
+	if (sizing->grow == 1.f && sizing->basis == BGAME_UI_BASIS_ZERO) { return "grow"; }
+	if (sizing->grow != 0.f) { return "flex"; }
+	switch (sizing->basis) {
+		case BGAME_UI_BASIS_FIT: return "fit";
+		case BGAME_UI_BASIS_ZERO: return "flex";
+		case BGAME_UI_BASIS_VALUE: return "fixed";
+		case BGAME_UI_BASIS_PERCENT: return "percent";
+	}
+	return "?";
+}
+
 static void
 draw_sizing(const char* label, const bgame_ui_sizing_t* sizing) {
 	bool preset = sizing->grow == 0.f
@@ -139,11 +163,11 @@ draw_sizing(const char* label, const bgame_ui_sizing_t* sizing) {
 	if (!preset) {
 		ImGui_LabelText(
 			label, "%s %.1f [%.0f, %.0f] grow %.2f basis %s",
-			bgame_ui_sizing_name(sizing), sizing->value, sizing->min, sizing->max,
+			sizing_name(sizing), sizing->value, sizing->min, sizing->max,
 			sizing->grow, BGAME_UI_ENUM_NAME(BGAME_UI_BASIS, bgame_ui_basis_to_str(sizing->basis))
 		);
 	} else {
-		ImGui_LabelText(label, "%s %.1f [%.0f, %.0f]", bgame_ui_sizing_name(sizing), sizing->value, sizing->min, sizing->max);
+		ImGui_LabelText(label, "%s %.1f [%.0f, %.0f]", sizing_name(sizing), sizing->value, sizing->min, sizing->max);
 	}
 }
 
@@ -381,4 +405,45 @@ bgame_ui_inspect_local_target(void) {
 		.detach = BGAME_FN_WRAPPER(local_detach),
 #endif
 	};
+}
+
+bgame_ui_inspect_remote_state_t
+bgame_ui_inspect_remote_state(void) {
+	if (bgame_rc_subscribed(ui_inspect)) {
+		remote_launched_at = 0;
+		return BGAME_UI_INSPECT_REMOTE_ATTACHED;
+	}
+	if (remote_launched_at == 0) { return BGAME_UI_INSPECT_REMOTE_NONE; }
+
+	double since = (double)(cf_get_ticks() - remote_launched_at) / (double)cf_get_tick_frequency();
+	return since < REMOTE_LAUNCH_GUARD_SECONDS ? BGAME_UI_INSPECT_REMOTE_STARTING : BGAME_UI_INSPECT_REMOTE_NONE;
+}
+
+bool
+bgame_ui_inspect_remote(void) {
+#ifndef BGAME_INSPECTOR_PATH
+	BFMT_WARN("The remote inspector is not built for this platform");
+	return false;
+#else
+	if (!bgame_rc_start((bgame_rc_options_t){ 0 })) { return false; }
+	if (bgame_ui_inspect_remote_state() != BGAME_UI_INSPECT_REMOTE_NONE) { return true; }
+
+	const char* path = BGAME_INSPECTOR_PATH;
+	bgame_str_t connect = bgame_print("--connect=", bgame_rc_endpoint());
+	const char* args[] = { path, connect.chars, NULL };
+	SDL_PropertiesID props = SDL_CreateProperties();
+	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void*)args);
+	SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+	SDL_Process* process = SDL_CreateProcessWithProperties(props);
+	SDL_DestroyProperties(props);
+	if (process == NULL) {
+		BFMT_ERROR("Could not start the remote inspector ", path, ": ", SDL_GetError());
+		return false;
+	}
+
+	SDL_DestroyProcess(process);
+	remote_launched_at = cf_get_ticks();
+	BFMT_INFO("Remote inspector started for ", bgame_rc_endpoint());
+	return true;
+#endif
 }
