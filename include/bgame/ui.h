@@ -667,8 +667,6 @@ typedef struct {
 	}; \
 	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag)
 
-// TODO-UPDATE-COMMENT: the example's BUI_TEXT now takes a braced list
-// ---
 /**
  * Declare an inline element state
  *
@@ -684,7 +682,7 @@ typedef struct {
  *         // Even when `item == NULL`, `item_view->label` is always valid and it
  *         // retains the most recent value of `item->label`
  *         BUI("Label", {
- *		       .content = BUI_TEXT(.text = bgame_str(item_view->label)),
+ *		       .content = BUI_TEXT({ .text = bgame_str(item_view->label) }),
  *         }) {
  *         }
  *     }
