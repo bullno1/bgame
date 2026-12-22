@@ -12,6 +12,12 @@ typedef struct {
 	float settle_rate;
 } bgame_ui_scroll_config_t;
 
+typedef struct {
+	int step;
+	int page;
+	float slide;
+} bgame_ui_scroll_control_t;
+
 bgame_ui_id_t
 bgame_ui_scroll_open(bgame_ui_loc_t loc, bgame_ui_key_t key);
 
@@ -31,10 +37,7 @@ void
 bgame_ui_scroll_focus(bgame_ui_id_t scroll, int index);
 
 void
-bgame_ui_scroll_step(bgame_ui_id_t scroll, int items);
-
-void
-bgame_ui_scroll_slide(bgame_ui_id_t scroll, float items);
+bgame_ui_scroll_control(bgame_ui_id_t scroll, bgame_ui_scroll_control_t control);
 
 int
 bgame_ui_scroll_items_begin(void);

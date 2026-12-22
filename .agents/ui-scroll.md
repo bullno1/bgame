@@ -27,15 +27,22 @@
   close): with a key any composite that takes one is an item, and its root is what a step
   focuses, where a wrapper would take the focus from the composite inside it.
 - The element is a focus group. The caller declares the claims, reads the actions and the
-  wheel in the block and queues what they mean, by the user's word: `bgame_ui_scroll_step`
-  moves the focus and the view after it, `bgame_ui_scroll_slide` moves the view and the focus
-  stays under the pointer. They are two calls because of what happens to the focus. Queued
-  in the block they are applied in the next frame. A claim of the group is only reached from
+  wheel in the block and queues what they mean, by the user's word, with one call,
+  `bgame_ui_scroll_control`: `step` and `page` move the focus and the view after it, `slide`
+  moves the view and the focus stays under the pointer. They are separate fields because of
+  what happens to the focus, and one call because a list wants all of them in one place and
+  they exclude each other: a step drops a page of the same frame, and either ends a slide.
+  Queued in the block they are applied in the next frame. A claim of the group is only reached from
   a focus inside it. A step goes by the index and not by the focus's search, which goes by
   the displayed boxes and once went backwards under a held direction. An item has to be a
   focus target for a step to land on it.
+- A `page` is anchored on the focused item, which goes to the other edge of the
+  view, and the focus goes to the farthest item that fits with it. It is a field of its own
+  and not a step by the count of items in view, which was tried first: where the items ahead
+  are taller, or have more declared between them, that count skipped items. What is ahead
+  may not be measured yet, so the page is taken again from its anchor a frame later.
 - The view follows the focus only under navigation: under the pointer, hovering an item cut
-  at the edge would scroll for as long as the pointer moves. After a `bgame_ui_scroll_slide` the
+  at the edge would scroll for as long as the pointer moves. After a `slide` the
   focus stays with what is under the pointer until the next key. While `follow_end` holds
   it does nothing, and neither does it under navigation with the focus in the list, since the view would go straight back.
 - `bgame_ui_scroll_focus` leaves a request in the list's state, taken when the list is

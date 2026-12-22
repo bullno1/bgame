@@ -10,6 +10,9 @@ typedef struct {
 	int last;
 	int requested;
 	int step;
+	int page;
+	int page_anchor;
+	int page_unsettled;
 	float pending;
 	float displacement;
 	float item_height;
@@ -148,6 +151,20 @@ show_item(const scroll_t* scroll, int index) {
 	move_to(scroll, last);
 }
 
+static int
+show_page(const scroll_t* scroll, int anchor, int direction) {
+	int bound = direction < 0 ? scroll->first : scroll->end - 1;
+	int index = anchor;
+	while (index != bound) {
+		int next = index + direction;
+		float height = items_height(scroll, BMIN(anchor, next), BMAX(anchor, next));
+		if (index != anchor && height > scroll->view_height) { break; }
+		index = next;
+	}
+	move_to(scroll, BMAX(anchor, index));
+	return index;
+}
+
 static void
 follow_end(const scroll_t* scroll) {
 	scroll_state_t* state = scroll->state;
@@ -203,9 +220,13 @@ update_scroll(const scroll_t* scroll, const bgame_ui_scroll_config_t* config) {
 	}
 
 	int step = state->step;
+	int page = state->page;
+	int unsettled = state->page_unsettled;
 	float pending = state->pending;
 	bool has_request = state->has_request;
 	state->step = 0;
+	state->page = 0;
+	state->page_unsettled = 0;
 	state->has_request = false;
 	if (newest < scroll->first) {
 		state->pending = 0.f;
@@ -224,6 +245,19 @@ update_scroll(const scroll_t* scroll, const bgame_ui_scroll_config_t* config) {
 		navigating = true;
 	} else if (step != 0 && focused >= 0) {
 		focused = BMIN(BMAX(focused + step, scroll->first), newest);
+		bgame_ui_focus_set_as(item_id(scroll, focused), BGAME_UI_FOCUS_CAUSE_NAVIGATION);
+		navigating = true;
+	} else if ((page != 0 || unsettled != 0) && focused >= 0) {
+		if (unsettled != 0) {
+			focused = show_page(scroll, BMAX(state->page_anchor, scroll->first), unsettled);
+		}
+		if (page != 0) {
+			int direction = page < 0 ? -1 : 1;
+			state->page = page - direction;
+			state->page_anchor = focused;
+			state->page_unsettled = direction;
+			focused = show_page(scroll, focused, direction);
+		}
 		bgame_ui_focus_set_as(item_id(scroll, focused), BGAME_UI_FOCUS_CAUSE_NAVIGATION);
 		navigating = true;
 	}
@@ -329,17 +363,12 @@ bgame_ui_scroll_focus(bgame_ui_id_t scroll, int index) {
 }
 
 void
-bgame_ui_scroll_step(bgame_ui_id_t scroll, int items) {
+bgame_ui_scroll_control(bgame_ui_id_t scroll, bgame_ui_scroll_control_t control) {
 	scroll_state_t* state = bgame_ui_state_of_ex(scroll, scroll_state, BGAME_UI_STATE_LATEST);
 	if (state == NULL) { return; }
-	state->step += items;
-}
-
-void
-bgame_ui_scroll_slide(bgame_ui_id_t scroll, float items) {
-	scroll_state_t* state = bgame_ui_state_of_ex(scroll, scroll_state, BGAME_UI_STATE_LATEST);
-	if (state == NULL) { return; }
-	state->pending += items;
+	state->step += control.step;
+	state->page += control.page;
+	state->pending += control.slide;
 }
 
 int
