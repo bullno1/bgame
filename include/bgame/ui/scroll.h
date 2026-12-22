@@ -18,6 +18,11 @@ typedef struct {
 	float slide;
 } bgame_ui_scroll_control_t;
 
+typedef struct {
+	float begin;
+	float end;
+} bgame_ui_scroll_range_t;
+
 bgame_ui_id_t
 bgame_ui_scroll_open(bgame_ui_loc_t loc, bgame_ui_key_t key);
 
@@ -32,6 +37,9 @@ bgame_ui_scroll_item_key(int index);
 
 float
 bgame_ui_scroll_displacement(void);
+
+bgame_ui_scroll_range_t
+bgame_ui_scroll_visible_range(void);
 
 void
 bgame_ui_scroll_focus(bgame_ui_id_t scroll, int index);

@@ -56,5 +56,15 @@
 - `bgame_ui_scroll_displacement` is how far the items are from where they come to rest, for what attaches to an item and has a transition: a glide
   starts over when its target moves, so it stands still during a scroll unless the displacement is
   taken out of its target, in the declaration and not in the draw.
+- `bgame_ui_scroll_visible_range` is what is in view, in indices with a fraction, for a scroll
+  indicator the caller draws. It counts items and not pixels, since the height of those out
+  of the view is not known, so the size of a thumb made from it varies a little where the
+  heights do. It has the displacement in it, so a thumb moves with the items and takes no
+  transition of its own. `BUI_SCROLL_FOREACH` captures it from last frame's boxes, by the
+  user's word, so it is asked after the loop; a walk over the heights was there first. An
+  edge that no declared item crosses keeps its last value: a page or a jump can leave the
+  item at last frame's edge undeclared, and the thumb would change size for a frame.
+  An edge is snapped to an item's end it all but touches: a rounding error there read as a
+  list that does not fit.
 - Checked in a game over remote control by the boxes of the tree on sampled frames. Not
   tried: a focus request far from the view, focus targets inside an item, a list in a list.

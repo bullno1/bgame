@@ -5,6 +5,7 @@
 
 #define SCROLL_OVERSCAN 4
 #define SCROLL_SETTLE_RATE 18.f
+#define SCROLL_RANGE_SNAP 0.5f
 
 typedef struct {
 	int last;
@@ -19,6 +20,7 @@ typedef struct {
 	bool started;
 	bool has_request;
 	bool follows_pointer;
+	bgame_ui_scroll_range_t visible_range;
 } scroll_state_t;
 
 typedef struct {
@@ -29,6 +31,7 @@ typedef struct {
 	int end;
 	int overscan;
 	float gap;
+	float view_top;
 	float view_height;
 	int begin_declared;
 	int end_declared;
@@ -330,6 +333,7 @@ bgame_ui_scroll_configure(bgame_ui_scroll_config_t config) {
 	bgame_ui_key_t view_key = BUI_KEY_UNDER(scroll.id, "View", 0);
 	bgame_ui_rect_t view = { 0 };
 	bgame_ui_bounds(bgame_ui_id_of(view_key), &view);
+	scroll.view_top = view.y;
 	scroll.view_height = view.height;
 
 	update_scroll(&scroll, &config);
@@ -357,6 +361,29 @@ bgame_ui_scroll_close(void) {
 	bgame_ui_composite_end();
 }
 
+static void
+capture_visible_range(const scroll_t* scroll, int index) {
+	bgame_ui_rect_t before, bounds;
+	if (!bgame_ui_bounds(item_id(scroll, index), &bounds)) { return; }
+
+	float top = bounds.y;
+	if (index > scroll->first && bgame_ui_bounds(item_id(scroll, index - 1), &before)) {
+		top = before.y + before.height;
+	}
+	float bottom = bounds.y + bounds.height;
+	if (bottom <= top) { return; }
+
+	bgame_ui_scroll_range_t* range = &scroll->state->visible_range;
+	float view_top = scroll->view_top;
+	float view_bottom = scroll->view_top + scroll->view_height;
+	if (view_top < bottom && (view_top >= top || index == scroll->first)) {
+		range->begin = index + (view_top - top < SCROLL_RANGE_SNAP ? 0.f : (view_top - top) / (bottom - top));
+	}
+	if (view_bottom > top && (view_bottom <= bottom || index == scroll->end - 1)) {
+		range->end = index + (bottom - view_bottom < SCROLL_RANGE_SNAP ? 1.f : (view_bottom - top) / (bottom - top));
+	}
+}
+
 bgame_ui_key_t
 bgame_ui_scroll_item_key(int index) {
 	return item_key(bgame_ui_peek_ctx(scroll_ctx)->id, index);
@@ -365,6 +392,16 @@ bgame_ui_scroll_item_key(int index) {
 float
 bgame_ui_scroll_displacement(void) {
 	return bgame_ui_peek_ctx(scroll_ctx)->state->displacement;
+}
+
+bgame_ui_scroll_range_t
+bgame_ui_scroll_visible_range(void) {
+	const scroll_t* scroll = bgame_ui_peek_ctx(scroll_ctx);
+	bgame_ui_scroll_range_t range = scroll->state->visible_range;
+	return (bgame_ui_scroll_range_t){
+		.begin = cf_clamp(range.begin, (float)scroll->first, (float)scroll->end),
+		.end = cf_clamp(range.end, (float)scroll->first, (float)scroll->end),
+	};
 }
 
 void
@@ -415,5 +452,6 @@ bgame_ui_scroll_items_next(int* index) {
 		});
 		bgame_ui_outlet_open("items");
 	}
+	capture_visible_range(scroll, *index);
 	return true;
 }
