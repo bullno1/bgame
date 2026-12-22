@@ -211,6 +211,15 @@ fill_view(const scroll_t* scroll) {
 }
 
 static void
+refuse(int motion) {
+	if (motion < 0) {
+		bgame_ui_focus_refuse(BGAME_UI_FOCUS_UP, cf_v2(0.f, -1.f));
+	} else {
+		bgame_ui_focus_refuse(BGAME_UI_FOCUS_DOWN, cf_v2(0.f, 1.f));
+	}
+}
+
+static void
 update_scroll(const scroll_t* scroll, const bgame_ui_scroll_config_t* config) {
 	scroll_state_t* state = scroll->state;
 	int newest = scroll->end - 1;
@@ -244,7 +253,9 @@ update_scroll(const scroll_t* scroll, const bgame_ui_scroll_config_t* config) {
 		bgame_ui_focus_set(item_id(scroll, focused));
 		navigating = true;
 	} else if (step != 0 && focused >= 0) {
-		focused = BMIN(BMAX(focused + step, scroll->first), newest);
+		int target = BMIN(BMAX(focused + step, scroll->first), newest);
+		if (target == focused) { refuse(step); }
+		focused = target;
 		bgame_ui_focus_set_as(item_id(scroll, focused), BGAME_UI_FOCUS_CAUSE_NAVIGATION);
 		navigating = true;
 	} else if ((page != 0 || unsettled != 0) && focused >= 0) {
@@ -256,7 +267,9 @@ update_scroll(const scroll_t* scroll, const bgame_ui_scroll_config_t* config) {
 			state->page = page - direction;
 			state->page_anchor = focused;
 			state->page_unsettled = direction;
-			focused = show_page(scroll, focused, direction);
+			int target = show_page(scroll, focused, direction);
+			if (target == focused) { refuse(direction); }
+			focused = target;
 		}
 		bgame_ui_focus_set_as(item_id(scroll, focused), BGAME_UI_FOCUS_CAUSE_NAVIGATION);
 		navigating = true;

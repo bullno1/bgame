@@ -36,6 +36,12 @@
   a focus inside it. A step goes by the index and not by the focus's search, which goes by
   the displayed boxes and once went backwards under a held direction. An item has to be a
   focus target for a step to land on it.
+- A step or a page that leaves the focused item where it is, at either end, is reported
+  with `bgame_ui_focus_refuse` (`ui-transitions-focus.md`) when it is applied, and not
+  returned by `bgame_ui_scroll_control`: the call only queues, and an item added or a
+  focus request before the next declaration changes the answer. It is reported as up or
+  down for a page too, since the list does not know which action its caller made a page
+  of. A `slide` at an end is not reported: the wheel has no focus to refuse.
 - A `page` is anchored on the focused item, which goes to the other edge of the
   view, and the focus goes to the farthest item that fits with it. It is a field of its own
   and not a step by the count of items in view, which was tried first: where the items ahead

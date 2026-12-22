@@ -252,6 +252,15 @@
   panel during the slot pick) cannot ask, and gets a scene variable the coroutine sets
   at each close: derived from the query at the top of the block it would reach the HUD
   a frame after the overlay started to fade.
+- A navigation that went nowhere is read with `bgame_ui_focus_refusal`, settled with the
+  focus change and apart from it, so that a reader of the change has no case that is not
+  one. A frame in which the focus moved reports no refusal. `bgame_ui_focus_move` records
+  its own; an element that claims a direction and cannot act on it calls
+  `bgame_ui_focus_refuse`, since a claimed action never reaches the move and only the
+  claimant knows. The request and the direction are both told: the direction is a unit
+  vector in UI space from whoever refuses, zero for none, as for a next or a previous of a
+  lone target. It is not derived from the layout: next and previous go by the declaration
+  order of the whole scope, which the direction of the target's parent says nothing about.
 - A turn of the wheel is pointer input as a move is: it switches the input mode and, where
   hovering focuses, focuses the target under the pointer. Nothing scrolls by itself: a
   widget asks `bgame_ui_wheel` for its element and moves its clip offset or what it

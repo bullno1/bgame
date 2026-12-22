@@ -98,6 +98,12 @@ typedef struct {
 	bgame_ui_focus_cause_t cause;
 } bgame_ui_focus_change_t;
 
+typedef struct {
+	bgame_ui_id_t id;
+	bgame_ui_focus_dir_t request;
+	CF_V2 direction;
+} bgame_ui_focus_refusal_t;
+
 // Querying inside an element, during the build
 
 /*! Whether the innermost open focus element is focused */
@@ -156,6 +162,12 @@ bgame_ui_focus_set_as(bgame_ui_id_t id, bgame_ui_focus_cause_t cause);
 
 bgame_ui_focus_change_t
 bgame_ui_focus_change(void);
+
+void
+bgame_ui_focus_refuse(bgame_ui_focus_dir_t request, CF_V2 direction);
+
+bgame_ui_focus_refusal_t
+bgame_ui_focus_refusal(void);
 
 /*! The focused element, 0 for none */
 bgame_ui_id_t

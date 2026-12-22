@@ -45,6 +45,8 @@ typedef struct {
 	bgame_ui_id_t focused_before;
 	bgame_ui_focus_cause_t pending_cause;
 	bgame_ui_focus_change_t change;
+	bgame_ui_focus_refusal_t pending_refusal;
+	bgame_ui_focus_refusal_t refusal;
 	bgame_ui_id_t autofocus;
 	bgame_ui_id_t routed[32];
 	bgame_ui_rect_t focused_bounds;
@@ -476,6 +478,8 @@ bgame_ui_focus_end(void) {
 		.cause = changed ? state->pending_cause : BGAME_UI_FOCUS_CAUSE_NONE,
 	};
 	state->pending_cause = BGAME_UI_FOCUS_CAUSE_NONE;
+	state->refusal = changed ? (bgame_ui_focus_refusal_t){ 0 } : state->pending_refusal;
+	state->pending_refusal = (bgame_ui_focus_refusal_t){ 0 };
 	state->focused_before = state->focused;
 
 	memset(state->routed, 0, sizeof(state->routed));
@@ -645,6 +649,17 @@ bgame_ui_focus_route_pointer(uint32_t actions) {
 	return route_from(find_node(tree, state->pointed), actions);
 }
 
+static CF_V2
+direction_of(bgame_ui_focus_dir_t dir) {
+	switch (dir) {
+		case BGAME_UI_FOCUS_LEFT: return cf_v2(-1.f, 0.f);
+		case BGAME_UI_FOCUS_RIGHT: return cf_v2(1.f, 0.f);
+		case BGAME_UI_FOCUS_UP: return cf_v2(0.f, -1.f);
+		case BGAME_UI_FOCUS_DOWN: return cf_v2(0.f, 1.f);
+		default: return cf_v2(0.f, 0.f);
+	}
+}
+
 bool
 bgame_ui_focus_move_as(bgame_ui_focus_dir_t dir, bgame_ui_focus_cause_t cause) {
 	focus_state_t* state = &bgame_ui_focus_state;
@@ -711,7 +726,10 @@ bgame_ui_focus_move_as(bgame_ui_focus_dir_t dir, bgame_ui_focus_cause_t cause) {
 		} break;
 	}
 
-	if (target == NULL) { return false; }
+	if (target == NULL) {
+		if (cause == BGAME_UI_FOCUS_CAUSE_NAVIGATION) { bgame_ui_focus_refuse(dir, direction_of(dir)); }
+		return false;
+	}
 	write_focus(target->id, cause);
 	return true;
 }
@@ -734,6 +752,21 @@ bgame_ui_focus_set_as(bgame_ui_id_t id, bgame_ui_focus_cause_t cause) {
 bgame_ui_focus_change_t
 bgame_ui_focus_change(void) {
 	return bgame_ui_focus_state.change;
+}
+
+void
+bgame_ui_focus_refuse(bgame_ui_focus_dir_t request, CF_V2 direction) {
+	focus_state_t* state = &bgame_ui_focus_state;
+	state->pending_refusal = (bgame_ui_focus_refusal_t){
+		.id = state->focused,
+		.request = request,
+		.direction = direction,
+	};
+}
+
+bgame_ui_focus_refusal_t
+bgame_ui_focus_refusal(void) {
+	return bgame_ui_focus_state.refusal;
 }
 
 bgame_ui_id_t
