@@ -36,7 +36,7 @@ struct ui_scope_s {
 };
 
 typedef struct {
-	const void* tag;
+	uint64_t tag;
 	bgame_ui_id_t id;
 } ui_state_key_t;
 
@@ -1644,11 +1644,32 @@ bgame_ui_locale(void) {
 
 // State and context {{{
 
+static void
+bgame_ui_state_tag_hash_str(ChibiHash64Ctx* ctx, const char* str) {
+	str = str != NULL ? str : "";
+	chibihash64_append(ctx, str, strlen(str) + 1);
+}
+
+static uint64_t
+bgame_ui_state_tag_hash(bgame_ui__tag_t* tag, size_t size) {
+	if (tag->hash == 0) {
+		ChibiHash64Ctx ctx = chibihash64_init(0);
+		bgame_ui_state_tag_hash_str(&ctx, tag->file);
+		bgame_ui_state_tag_hash_str(&ctx, tag->scope);
+		bgame_ui_state_tag_hash_str(&ctx, tag->name);
+		tag->hash = chibihash64_finish(&ctx);
+	}
+
+	ChibiHash64Ctx ctx = chibihash64_init(tag->hash);
+	chibihash64_append(&ctx, &size, sizeof(size));
+	return chibihash64_finish(&ctx);
+}
+
 void*
-bgame_ui__state(size_t size, size_t alignment, const void* tag) {
+bgame_ui__state(size_t size, size_t alignment, bgame_ui__tag_t* tag) {
 	ui_state_key_t key = {
 		.id = bgame_ui_open_id(),
-		.tag = tag,
+		.tag = bgame_ui_state_tag_hash(tag, size),
 	};
 	barena_t* frame_arena = bgame_frame_arena();
 	void** state_ptr = bhamt_upsert(&ui_current_states, key, frame_arena);
@@ -1667,8 +1688,8 @@ bgame_ui__state(size_t size, size_t alignment, const void* tag) {
 }
 
 void*
-bgame_ui__state_of(bgame_ui_id_t id, const void* tag) {
-	ui_state_key_t key = { .id = id, .tag = tag };
+bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag) {
+	ui_state_key_t key = { .id = id, .tag = bgame_ui_state_tag_hash(tag, size) };
 	void** state_ptr = bhamt_get(&ui_previous_states, key);
 	return state_ptr != NULL ? *state_ptr : NULL;
 }

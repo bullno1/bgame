@@ -34,15 +34,13 @@ typedef struct {
  * Call once per frame per element.
  */
 #define bgame_ui_tween(TAG, ...) \
-	bgame_ui__tween(&(TAG), ((bgame_ui_tween_desc_t[1]){ __VA_OPT__([0] =) __VA_ARGS__ })[0])
-
-/*! Whether the tween keyed by @p TAG sits on its target */
-#define bgame_ui_tween_done(TAG) bgame_ui__tween_done(&(TAG))
+	bgame_ui_tween_update(bgame_ui_state(TAG), ((bgame_ui_tween_desc_t[1]){ __VA_OPT__([0] =) __VA_ARGS__ })[0])
 
 float
-bgame_ui__tween(bgame_ui_tween_tag_t* tag, bgame_ui_tween_desc_t desc);
+bgame_ui_tween_update(bgame_ui_tween_t* tween, bgame_ui_tween_desc_t desc);
 
+/*! Whether the tween sits on its target */
 bool
-bgame_ui__tween_done(bgame_ui_tween_tag_t* tag);
+bgame_ui_tween_done(const bgame_ui_tween_t* tween);
 
 #endif

@@ -2,14 +2,8 @@
 #include <bminmax.h>
 #include <cute_math.h>
 
-static bgame_ui_tween_t*
-tween_state(bgame_ui_tween_tag_t* tag) {
-	return bgame_ui__state(sizeof(bgame_ui_tween_t), _Alignof(bgame_ui_tween_t), tag);
-}
-
 float
-bgame_ui__tween(bgame_ui_tween_tag_t* tag, bgame_ui_tween_desc_t desc) {
-	bgame_ui_tween_t* t = tween_state(tag);
+bgame_ui_tween_update(bgame_ui_tween_t* t, bgame_ui_tween_desc_t desc) {
 	if (!t->started) {
 		t->started = true;
 		t->value = desc.from_initial ? desc.initial : desc.target;
@@ -32,7 +26,6 @@ bgame_ui__tween(bgame_ui_tween_tag_t* tag, bgame_ui_tween_desc_t desc) {
 }
 
 bool
-bgame_ui__tween_done(bgame_ui_tween_tag_t* tag) {
-	bgame_ui_tween_t* t = tween_state(tag);
+bgame_ui_tween_done(const bgame_ui_tween_t* t) {
 	return t->value == t->to;
 }

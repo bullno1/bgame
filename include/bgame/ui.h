@@ -622,8 +622,18 @@ bgame_ui_locale(void);
 
 // State and context {{{
 
+typedef struct {
+	const char* file;
+	const char* scope;
+	const char* name;
+	uint64_t hash;
+} bgame_ui__tag_t;
+
 /*! Declare a tag to be used with @ref bgame_ui_state */
-#define BUI_STATE_TAG(TYPE) struct { TYPE bgame_ui__type; }
+#define BUI_STATE_TAG(TYPE) struct { bgame_ui__tag_t bgame_ui__tag; TYPE bgame_ui__type; }
+
+#define BUI_STATE_TAG_INIT(NAME) \
+	{ .bgame_ui__tag = { .file = __FILE__, .name = #NAME } }
 
 /*! Declare a tag to be used with @ref bgame_ui_push_ctx */
 #define BUI_CTX_TAG(TYPE) struct { bgame_ui__ctx_link_t bgame_ui__link; TYPE bgame_ui__ctx; }
@@ -636,11 +646,11 @@ bgame_ui_locale(void);
  * it stops being. The address is only good for the frame.
  */
 #define bgame_ui_state(TAG) \
-	(typeof(TAG.bgame_ui__type)*)bgame_ui__state( \
+	((typeof(TAG.bgame_ui__type)*)bgame_ui__state( \
 		sizeof(TAG.bgame_ui__type), \
 		_Alignof(typeof(TAG.bgame_ui__type)), \
-		&TAG \
-	)
+		&TAG.bgame_ui__tag \
+	))
 
 /**
  * Read another element's state
@@ -648,10 +658,12 @@ bgame_ui_locale(void);
  * NULL when the element did not declare it.
  */
 #define bgame_ui_state_of(ID, TAG) \
-	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), &TAG))
+	((typeof(TAG.bgame_ui__type)*)bgame_ui__state_of((ID), sizeof(TAG.bgame_ui__type), &TAG.bgame_ui__tag))
 
 #define BUI_STATE(TYPE, NAME) \
-	static BUI_STATE_TAG(TYPE) NAME##_tag; \
+	static BUI_STATE_TAG(TYPE) NAME##_tag = { \
+		.bgame_ui__tag = { .file = __FILE__, .scope = __func__, .name = #NAME }, \
+	}; \
 	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag)
 
 /**
@@ -734,10 +746,10 @@ struct bgame_ui__ctx_link_s {
 };
 
 void*
-bgame_ui__state(size_t size, size_t alignment, const void* tag);
+bgame_ui__state(size_t size, size_t alignment, bgame_ui__tag_t* tag);
 
 void*
-bgame_ui__state_of(bgame_ui_id_t id, const void* tag);
+bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag);
 
 void*
 bgame_ui__push_ctx(size_t size, size_t alignment, ptrdiff_t offset, const void* tag);

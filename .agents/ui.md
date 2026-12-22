@@ -131,11 +131,33 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   UI state becomes: the static is one for every element the code declares and outlives
   them all, where the state starts zeroed with its element and is dropped with it. The
   game's reserve panel kept its pinned slot in such a static, which outlived the scene.
-  In a `static inline` function of a header the tag, and so the state, is one per unit.
   Checked in the game over remote control: the pin held with its slot over hundreds of
   frames and was dropped by each way of dismissing it, and the radial kept its
   selection. Not tried: a sprite whose animation has more than one frame, the game
   having none in its UI.
+  A tag is known by its file, the function it is declared in and its name, never by its
+  address, and the key mixes in the type's size. A reload maps the module
+  anew, and a static or data added ahead of a tag moves it; keyed by its address, every
+  state was lost on such a reload, and one tag could land on another's old address and
+  have that one's record copied into it, of another type. A change of name, function,
+  file or size starts the state zeroed; a change of layout at the same size is misread,
+  as a `BGAME_VAR`'s is. A named tag takes `BUI_STATE_TAG_INIT`, which has no function,
+  `__func__` being valid only in one; a tag left without it has no identity and shares
+  the empty one with every other such tag. What was an array of tags, one an item, is
+  one state that holds an array, and a tween runs on a value held so by
+  `bgame_ui_tween_update`; an index in the key was tried first and taken out by the
+  user's word, being more of an API than an array in a state. In a
+  `static inline` function of a header the tag has one identity in every unit, so the
+  state is shared, where keyed by address it was one per unit. A state kept across a
+  reload holds nothing that points into the module, a string literal or a bare function
+  pointer, which the reset on a moved tag hid. Remapping the old addresses to the new
+  ones at a reload, through remodule's variables, was weighed and rejected: it needs a
+  unique name per tag all the same, which a block's static is not, and a rekey of the
+  tables. Checked with a headless driver of the UI core: a tag at another address with
+  the same identity finds the first one's state, by `bgame_ui_state` and by
+  `bgame_ui_state_of`, two tags on one element stay apart, a tag whose type changed
+  size starts zeroed, and two tweens of one state's array move apart. Not tried: a hot
+  reload in a running game.
   What an element says about itself for someone else to read by its id is a state as
   well, assigned whole each frame (`*bgame_ui_state(tag) = value`) and read with
   `bgame_ui_state_of`. It had a pair of calls of its own (`bgame_ui_annotate`,
@@ -149,8 +171,7 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   the one just built. Checked with a headless driver of the UI core: states of
   an int, a struct and a function pointer read back by id in the following frame, and a
   state declared in an element's declaration and in an outlet, each the open
-  element's. Not tried:
-  across a reload, where a tag has a new address and a state is lost for a frame.
+  element's.
   A state that an element's own declaration needs is declared by a function the
   declaration calls: the braces are evaluated after the element opens, so
   `bgame_ui_state` there is the element's own, and a function holds a statement such as
