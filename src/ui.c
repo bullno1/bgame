@@ -46,7 +46,12 @@ typedef struct {
 	bgame_ui__ctx_link_t* empty;  // What a peek of an empty stack sees
 } ui_ctx_stack_t;
 
-typedef BHAMT_TABLE(ui_state_key_t, void*) ui_state_table_t;
+typedef struct {
+	void* data;
+	bgame_ui__tag_t* owner;
+} ui_state_record_t;
+
+typedef BHAMT_TABLE(ui_state_key_t, ui_state_record_t) ui_state_table_t;
 typedef BHAMT_TABLE(const void*, ui_ctx_stack_t) ui_ctx_stacks_t;
 typedef BHAMT_TABLE(const char*, const char*) ui_string_table_t;
 
@@ -65,6 +70,7 @@ static ui_string_table_t ui_frame_strings = { 0 };
 static ui_scope_t ui_root_scope = { 0 };
 static ui_scope_t* ui_scope = NULL;
 static bgame_ui_node_t* ui_open = NULL;
+static uint64_t ui_frames_since_load = 0;
 
 // Plain static on purpose: a reload zeroes it, so its callbacks are never stale
 static struct {
@@ -1503,6 +1509,7 @@ bgame_ui_layout_begin(const bgame_ui_frame_t* frame) {
 		BGAME_FN_WRAPPER(state_key_hash),
 		BGAME_FN_WRAPPER(state_key_eq)
 	);
+	++ui_frames_since_load;
 
 	// Reset context stacks
 	bhamt_init(&ui_ctx_stacks, BGAME_FN_WRAPPER(ptr_hash), BGAME_FN_WRAPPER(ptr_eq));
@@ -1665,6 +1672,22 @@ bgame_ui_state_tag_hash(bgame_ui__tag_t* tag, size_t size) {
 	return chibihash64_finish(&ctx);
 }
 
+static void
+bgame_ui_state_check_owner(bgame_ui__tag_t* tag, const bgame_ui__tag_t* owner) {
+	if (owner == tag) { return; }
+
+	bgame_ui_loc_t owner_loc = { .file = owner->file, .line = owner->line };
+	bgame_ui_report(
+		(bgame_ui_loc_t){ .file = tag->file, .line = tag->line },
+		bgame_print("State tag aliases the one at ", loc_file(owner_loc), ":", owner->line).chars
+	);
+}
+
+static bool
+bgame_ui_state_previous_owners_valid(void) {
+	return ui_frames_since_load >= 2;
+}
+
 void*
 bgame_ui__state(size_t size, size_t alignment, bgame_ui__tag_t* tag) {
 	ui_state_key_t key = {
@@ -1672,26 +1695,37 @@ bgame_ui__state(size_t size, size_t alignment, bgame_ui__tag_t* tag) {
 		.tag = bgame_ui_state_tag_hash(tag, size),
 	};
 	barena_t* frame_arena = bgame_frame_arena();
-	void** state_ptr = bhamt_upsert(&ui_current_states, key, frame_arena);
-	if (*state_ptr == NULL) {  // Never seen this frame
-		*state_ptr = bgame_alloc_for_frame(size, alignment);
+	ui_state_record_t* record = bhamt_upsert(&ui_current_states, key, frame_arena);
+	if (record->data == NULL) {  // Never seen this frame
+		record->data = bgame_alloc_for_frame(size, alignment);
+		record->owner = tag;
 
-		void** previous_state_ptr = bhamt_get(&ui_previous_states, key);
-		if (previous_state_ptr == NULL) {  // Never seen before
-			memset(*state_ptr, 0, size);
+		ui_state_record_t* previous = bhamt_get(&ui_previous_states, key);
+		if (previous == NULL) {  // Never seen before
+			memset(record->data, 0, size);
 		} else {  // Seen last frame
-			memcpy(*state_ptr, *previous_state_ptr, size);
+			memcpy(record->data, previous->data, size);
+			if (bgame_ui_state_previous_owners_valid()) {
+				bgame_ui_state_check_owner(tag, previous->owner);
+			}
 		}
+	} else {
+		bgame_ui_state_check_owner(tag, record->owner);
 	}
 
-	return *state_ptr;
+	return record->data;
 }
 
 void*
 bgame_ui__state_of(bgame_ui_id_t id, size_t size, bgame_ui__tag_t* tag) {
 	ui_state_key_t key = { .id = id, .tag = bgame_ui_state_tag_hash(tag, size) };
-	void** state_ptr = bhamt_get(&ui_previous_states, key);
-	return state_ptr != NULL ? *state_ptr : NULL;
+	ui_state_record_t* record = bhamt_get(&ui_previous_states, key);
+	if (record == NULL) { return NULL; }
+
+	if (bgame_ui_state_previous_owners_valid()) {
+		bgame_ui_state_check_owner(tag, record->owner);
+	}
+	return record->data;
 }
 
 void*

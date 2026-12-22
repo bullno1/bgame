@@ -626,6 +626,7 @@ typedef struct {
 	const char* file;
 	const char* scope;
 	const char* name;
+	int line;
 	uint64_t hash;
 } bgame_ui__tag_t;
 
@@ -633,7 +634,7 @@ typedef struct {
 #define BUI_STATE_TAG(TYPE) struct { bgame_ui__tag_t bgame_ui__tag; TYPE bgame_ui__type; }
 
 #define BUI_STATE_TAG_INIT(NAME) \
-	{ .bgame_ui__tag = { .file = __FILE__, .name = #NAME } }
+	{ .bgame_ui__tag = { .file = __FILE__, .name = #NAME, .line = __LINE__ } }
 
 /*! Declare a tag to be used with @ref bgame_ui_push_ctx */
 #define BUI_CTX_TAG(TYPE) struct { bgame_ui__ctx_link_t bgame_ui__link; TYPE bgame_ui__ctx; }
@@ -662,7 +663,7 @@ typedef struct {
 
 #define BUI_STATE(TYPE, NAME) \
 	static BUI_STATE_TAG(TYPE) NAME##_tag = { \
-		.bgame_ui__tag = { .file = __FILE__, .scope = __func__, .name = #NAME }, \
+		.bgame_ui__tag = { .file = __FILE__, .scope = __func__, .name = #NAME, .line = __LINE__ }, \
 	}; \
 	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag)
 

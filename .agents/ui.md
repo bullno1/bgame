@@ -153,11 +153,23 @@ imgui renderer over them (F12, "UI"), the only unit of the UI library that inclu
   pointer, which the reset on a moved tag hid. Remapping the old addresses to the new
   ones at a reload, through remodule's variables, was weighed and rejected: it needs a
   unique name per tag all the same, which a block's static is not, and a rekey of the
-  tables. Checked with a headless driver of the UI core: a tag at another address with
+  tables. Two tags of one identity and size meet on one element only by mistake, as two
+  block statics of one name in one file do under `BUI_STATE_TAG_INIT`, which records no
+  function. Each record keeps the address of the tag that made it, and a tag that finds a
+  record of another reports the alias on the element, at its own line and naming the
+  other's; the line is for the report only and stays out of the identity, which an edit
+  would move. Records kept from before a load name tags of the old image, so last frame's
+  owners are compared only from the module's second frame on. Only a shared record is
+  reported: a list of every tag would have caught two of one identity apart as well, at
+  the cost of flagging pairs that never meet and do no harm. A `BUI_STATE` in a
+  `static inline` function of a header has an address per unit, so two units' copies
+  meeting on one element are reported although the state is one. Checked with a headless
+  driver of the UI core: a tag at another address with
   the same identity finds the first one's state, by `bgame_ui_state` and by
-  `bgame_ui_state_of`, two tags on one element stay apart, a tag whose type changed
-  size starts zeroed, and two tweens of one state's array move apart. Not tried: a hot
-  reload in a running game.
+  `bgame_ui_state_of`, and is reported, within a frame and across frames, but not on the
+  first frame after a load, stood in for by resetting the count; two tags on one element
+  stay apart, a tag whose type changed size starts zeroed and is not reported, and two
+  tweens of one state's array move apart. Not tried: a hot reload in a running game.
   What an element says about itself for someone else to read by its id is a state as
   well, assigned whole each frame (`*bgame_ui_state(tag) = value`) and read with
   `bgame_ui_state_of`. It had a pair of calls of its own (`bgame_ui_annotate`,
