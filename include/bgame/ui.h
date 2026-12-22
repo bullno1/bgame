@@ -666,6 +666,8 @@ typedef struct {
 	}; \
 	typeof(NAME##_tag.bgame_ui__type)* const NAME = bgame_ui_state(NAME##_tag)
 
+// TODO-UPDATE-COMMENT: the example's BUI_TEXT now takes a braced list
+// ---
 /**
  * Declare an inline element state
  *

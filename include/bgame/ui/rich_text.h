@@ -60,7 +60,7 @@ typedef struct {
 bgame_ui_content_t
 bgame_ui_rich_text(bgame_ui_rich_text_t rich_text);
 
-/*! `BUI_TEXT(.text = ..., .style = ...)` */
-#define BUI_TEXT(...) bgame_ui_rich_text((bgame_ui_rich_text_t){ __VA_ARGS__ })
+/*! `BUI_TEXT({.text = ..., .style = ...})` */
+#define BUI_TEXT(...) bgame_ui_rich_text(((bgame_ui_rich_text_t[1]){ __VA_OPT__([0] = ) __VA_ARGS__ })[0])
 
 #endif
