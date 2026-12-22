@@ -30,11 +30,13 @@ struct bgame_ui_imgui_inspector_s {
 	bgame_ui_inspect_target_t target;
 	bool pick_edits;
 	bool pick_deep;
+	bool was_picking;
 };
 
 typedef struct {
 	const bgame_ui_inspect_target_t* target;
 	const bgame_ui_inspect_node_t* tree;
+	const bgame_ui_inspect_node_t* reveal;
 	bgame_ui_id_t selected;
 	bgame_ui_id_t hovered;
 } frame_t;
@@ -85,6 +87,10 @@ draw_node(frame_t* frame, const bgame_ui_inspect_node_t* node) {
 		colored = false;
 	}
 
+	if (frame->reveal > node && frame->reveal <= node + node->num_descendants) {
+		ImGui_SetNextItemOpen(true, ImGuiCond_Always);
+	}
+
 	// The id is the tree key, since the node itself is new every frame
 	const char* description = node->description != NULL ? node->description : "";
 	int description_len = description_cut(description, ROW_DESCRIPTION_MAX);
@@ -98,6 +104,7 @@ draw_node(frame_t* frame, const bgame_ui_inspect_node_t* node) {
 		description[description_len] != '\0' ? "..." : ""
 	);
 	if (colored) { ImGui_PopStyleColor(); }
+	if (frame->reveal == node) { ImGui_SetScrollHereY(0.5f); }
 	if (ImGui_IsItemHovered(0)) { frame->hovered = node->id; }
 	if (ImGui_IsItemClicked()) {
 		frame->selected = selected == node->id ? 0 : node->id;
@@ -133,6 +140,7 @@ draw_problems(frame_t* frame) {
 			);
 			if (ImGui_SelectableEx(label.chars, node->id != 0 && node->id == frame->selected, 0, (ImVec2){ 0.f, 0.f })) {
 				frame->selected = node->id;
+				frame->reveal = node;
 				frame->target->select(frame->target->userdata, frame->selected);
 			}
 			if (ImGui_IsItemHovered(0)) { frame->hovered = node->id; }
@@ -303,6 +311,12 @@ bgame_ui_imgui_inspector_render(bgame_ui_imgui_inspector_t* inspector) {
 		return;
 	}
 	ImGui_Text("%d elements, %d commands", frame.tree->num_descendants, target->num_commands(target->userdata));
+
+	bool picking = target->picking(target->userdata);
+	if (inspector->was_picking && !picking) {
+		frame.reveal = bgame_ui_inspect_find(frame.tree, frame.selected);
+	}
+	inspector->was_picking = picking;
 
 	draw_problems(&frame);
 	if (ImGui_BeginChild("Tree", (ImVec2){ 0.f, 300.f }, ImGuiChildFlags_ResizeY, 0)) {
