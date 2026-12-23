@@ -42,10 +42,18 @@
   it in the module around every call, so the loader reaches `init` and `cleanup` through
   the interface's wrappers, never the app struct; `main.c` guards the one-time CF setup
   with it.
-- A coroutine's header includes `<bgame/bco.h>`, never `<bco.h>`: bgame's sets bco's
-  wrapper, which is applied where a coroutine is spawned, to `BSFN` before the first
-  include. A unit that gets the plain header first and bgame's later, through
-  `<bgame/rc.h>` for one, fails on the wrapper's redefinition.
+- A coroutine's header includes `<bgame/bco.h>`, never `<bco.h>`: bgame's maps bco's
+  hooks for a coroutine's entry point (`BCO_STATIC_INIT`, `BCO_STATIC_BIND`), which are
+  applied where a coroutine is declared, to bsfn's before the first include. A unit that
+  gets the plain header first and bgame's later, through `<bgame/rc.h>` for one, fails
+  on the hooks' redefinition.
+- A coroutine's name is a ref that bsfn binds with the module, so it is spawned by name
+  from any file that sees its declaration and it is NULL until bsfn is bound. A record
+  at file scope (a registration, a table) cannot hold that ref, which is no constant: it
+  holds a weak ref (`bco_weak_ref_type`, `BCO_WEAK_REF_INIT`), resolved with
+  `bco_weak_ref_resolve` where the coroutine is spawned or called. Only the resolved ref
+  is kept in anything a reload keeps, a coroutine's variable or persisted state: a weak
+  ref is an address in the module, which a reload moves.
 - A scene's coroutine is spawned into bgame's group (`bgame_coros`, given in its spawn
   options) and the scene has no reload hook for it: bgame's three bco hooks veto, begin
   and end every member, and the app calls them beside the scenes' and rc's. The end is

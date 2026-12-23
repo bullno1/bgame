@@ -40,7 +40,7 @@
   from then on instead of `.run`, the first time in the same update. `bgame_rc_spawn` is
   a statement, since `bco_spawn` is one, so `return BGAME_RC_PENDING` follows it. A
   coroutine reports through `bgame_rc_ok` / `bgame_rc_err` and returns nothing, because
-  the caller cannot read a typed result without the coroutine's name; ending without
+  the caller cannot read a typed result without a ref to the coroutine; ending without
   either is ok. The slot is the channel's, so its three hooks manage every coroutine
   whoever defined it: a veto at the plain yield it is parked at, the begin, the end, and
   `err interrupted by a reload` for one whose point the new code no longer has. A cancel
@@ -245,7 +245,8 @@
 - Checked two ways, no standing test: a headless driver linked against `libbgame.a` with
   a Python client for the protocol and the events, and the real loader and the game for
   a reload. A unit of such a driver that defines a coroutine is compiled with
-  `-DBGAME_RELOADABLE=0`: an unbound `BSFN` wrapper is NULL, and `bco_resume` calls it.
+  `-DBGAME_RELOADABLE=0`: the entry point of a coroutine that bsfn never bound is NULL,
+  which `bco_spawn` asserts on and, without asserts, `bco_resume` calls.
 - Injected input is a unit of registrations, `src/rc/input.c`, on rc's public API alone:
   it is in every app because `add_bgame_app` links bgame whole. It knows nothing of the
   UI. What another unit of remote control builds on is the `bgame_rc_input_` calls. An

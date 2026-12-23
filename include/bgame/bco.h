@@ -2,7 +2,8 @@
 #define BGAME_BCO_H
 
 #include <bgame/reloadable.h>
-#define BCO_WRAPPER BSFN
+#define BCO_STATIC_INIT BSFN_STATIC_INIT
+#define BCO_STATIC_BIND BSFN_STATIC_BIND
 #include <bco.h>
 
 extern bco_group_t bgame_coros;
