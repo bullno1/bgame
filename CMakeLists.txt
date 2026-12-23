@@ -20,6 +20,7 @@ set(SOURCES
 	"src/metrics.c"
 	"src/pref.c"
 	"src/sound.c"
+	"src/str.c"
 	"src/sound/mix.c"
 	"src/asset.c"
 	"src/asset/sprite.c"

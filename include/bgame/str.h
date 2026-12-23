@@ -4,6 +4,7 @@
 #include <cute_math.h>
 #include <stdbool.h>
 #include <string.h>
+#include <bfmt.h>
 
 #define BGAME_LIT_STR(STR) { .len = sizeof("" STR) - 1, .chars = STR }
 
@@ -43,5 +44,7 @@ bgame_str_trim(bgame_str_t str) {
 	}
 	return str;
 }
+
+bfmt_decl_formatter(bgame_str_t, bgame_fmt_str, bfmt_str_options_t)
 
 #endif
