@@ -266,6 +266,7 @@ bgame_remodule(bgame_app_t app, remodule_op_t op, void* userdata) {
 
 SDL_AppResult
 bgame_static(bgame_app_t* app, int argc, const char** argv) {
+	bgame_loader_attach_console();
 	bgame_on_load();
 
 	bgame_app_init(app, BGAME_APP_INITIALIZING, argc, argv);

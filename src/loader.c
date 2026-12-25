@@ -4,17 +4,36 @@
 
 #define REMODULE_HOST_IMPLEMENTATION
 #include <bgame/reloadable.h>
+#include <stdio.h>
+#include "loader_interface.h"
+
+#ifdef _WIN32
+#	define WIN32_LEAN_AND_MEAN
+#	include <windows.h>
+#endif
+
+void
+bgame_loader_attach_console(void) {
+#ifdef _WIN32
+	bool stdout_connected = _fileno(stdout) >= 0;
+	bool stderr_connected = _fileno(stderr) >= 0;
+	if (stdout_connected && stderr_connected) { return; }
+
+	if (!AttachConsole(ATTACH_PARENT_PROCESS) && GetLastError() != ERROR_ACCESS_DENIED) { return; }
+
+	if (!stdout_connected) { freopen("CONOUT$", "w", stdout); }
+	if (!stderr_connected) { freopen("CONOUT$", "w", stderr); }
+#endif
+}
 
 #if BGAME_RELOADABLE
 
 #include <string.h>
-#include <stdio.h>
 #include <bresmon.h>
 #include <stdlib.h>
 #include <cute_app.h>
 #include <cute_alloc.h>
 #include <SDL3/SDL_init.h>
-#include "loader_interface.h"
 #define BRESMON_IMPLEMENTATION
 #include <bresmon.h>
 
@@ -89,6 +108,8 @@ static struct {
 SDL_AppResult SDLCALL
 SDL_AppInit(void** appstate, int argc, char* argv[]) {
 	(void)appstate;
+
+	bgame_loader_attach_console();
 
     const char* last_separator = strrchr(argv[0], PATH_SEPARATOR);
     const char* exe_name = last_separator != NULL ? last_separator + 1 : argv[0];

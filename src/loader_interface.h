@@ -19,4 +19,7 @@ typedef struct bgame_loader_interface_s {
 	bsfn_ctx_t* bsfn;
 } bgame_loader_interface_t;
 
+void
+bgame_loader_attach_console(void);
+
 #endif

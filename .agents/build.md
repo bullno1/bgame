@@ -111,6 +111,22 @@ path, MSVC under Wine answers `__has_include(<endian.h>)` with yes and then fail
 `yyjson.c`; native MSVC does not. To get past it locally, force-include a header that defines
 `yyjson_has_include(x)` as 0 (`-DCMAKE_C_FLAGS=/FI<file>`).
 
+## The console on Windows
+
+An app is linked for the windows subsystem in every configuration, so a player never gets a
+console window, and joins the console of whoever started it (`bgame_loader_attach_console`), so
+the log shows in a terminal. It is in the loader because the console belongs to the process.
+
+- Whether a stream needs reopening is asked of the C runtime, not of `GetStdHandle`: SDL's own
+  log attaches to the parent too, which fills the Win32 handles and leaves `stdout` dead.
+- A stream the launcher redirected is left alone, each on its own.
+- `cmd` does not wait for such a program at its prompt, only in a batch file, so the log prints
+  over the prompt of a game started by hand; `start /wait` waits.
+- The `consoleAllocationPolicy` manifest was rejected: before Windows 11 24H2 the player gets a
+  console window.
+- Checked under Wine with a static runtime. Not tried: Windows itself, and a reloadable build,
+  whose module has a `stdout` of its own when the runtime is static.
+
 ## AppImage
 
 `cmd/appimage/build` makes the Linux release that is not for Steam: a static build inside

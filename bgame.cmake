@@ -48,9 +48,11 @@ function (add_bgame_app NAME SOURCES)
 		set_target_properties(${NAME}-loader PROPERTIES
 			OUTPUT_NAME "${NAME}"
 			PREFIX ""
+			WIN32_EXECUTABLE ON
 		)
 	else ()
 		add_executable(${NAME} ${SOURCES})
+		set_target_properties(${NAME} PROPERTIES WIN32_EXECUTABLE ON)
 		target_link_libraries(${NAME} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,bgame>" bgame-loader-stub bgame-loader)
 		if (NOT ARG_NO_INSTALL)
 			install(TARGETS ${NAME} RUNTIME DESTINATION bin COMPONENT bgame-app)
