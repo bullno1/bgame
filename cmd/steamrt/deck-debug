@@ -31,6 +31,7 @@ then
 fi
 
 run_gdb \
+	-ex "set auto-connect-native-target off" \
 	-ex "target remote | ${DECK_SSH} -W 127.0.0.1:${DECK_GDB_PORT} ${DECK_LOGIN}@${DECK_ADDR}" \
 	-ex continue \
 	"bin/steamrt/${BUILD_DIR}/${APP}" || true

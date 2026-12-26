@@ -305,6 +305,13 @@ directories after it. `deck.sh` is sourced by all of them.
   Deck would be debugged with the wrong lines. Libraries are read from the Deck (gdb's
   default sysroot for a remote target), which is correct for a container whose files are
   not here; how long that takes over ssh is not measured.
+- gdb is kept from its native target (`auto-connect-native-target`): the remote target ends
+  with the game, since gdbserver exits with it, and a `run` after that would otherwise
+  start the local binary, loaded only for its symbols, on this machine. It is refused
+  instead, and the game is started again by running `deck-debug` again. A `run` that
+  starts it again on the Deck needs the extended remote protocol and a gdbserver that
+  outlives the game, which `--once`, the check of the port and the launcher written back
+  at the end all count on not being there.
 - Every ssh shares one connection that outlives the script (`DECK_SSH`): the agent is asked
   for the key once per connection, a run makes a dozen, and an agent that confirms each
   use asked that often. Three things follow. The connection is a process that stays, so
