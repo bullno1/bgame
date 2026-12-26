@@ -105,6 +105,9 @@ project's. They show a rule at work and how it was checked; none of it is part o
 - `.agents/prefs.md`: declaring a preference (`BGAME_PREF_SECTION` and its groups), reading
   and changing one (an edit, a commit or a discard), what the file holds and keeps, opening
   and flushing it, what a reload does to a section.
+- `.agents/steam.md`: what an app learns of Steam without Steamworks (`bgame/steam.h`): a
+  Steam Deck, a controller whose face buttons Steam sends reversed, what a face button of
+  an input means under it.
 - `.agents/shaders.md`: writing or including GLSL: `bgame-shaderc`, the shared varying and
   uniform declarations, a shader for CF's built-in 3D shapes, the shader language server,
   `glslangValidator`.

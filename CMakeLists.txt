@@ -15,6 +15,7 @@ set(SOURCES
 	"src/entrypoint.c"
 	"src/editor.c"
 	"src/app.c"
+	"src/steam.c"
 	"src/scene.c"
 	"src/shader.c"
 	"src/metrics.c"
