@@ -1,6 +1,6 @@
 DECK_CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/bgame"
 DECK_LAST="${DECK_CACHE}/deck"
-DECK_SSH="ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+DECK_SSH="ssh -o PreferredAuthentications=publickey -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 DECK_SSH="${DECK_SSH} -o ControlMaster=auto -o ControlPersist=10m -o ControlPath=${XDG_RUNTIME_DIR:-${DECK_CACHE}}/bgame-deck-%r@%h"
 DECK_SSH="${DECK_SSH} -o ServerAliveInterval=5 -o ServerAliveCountMax=2"
 DECK_TITLE=$(printf '%s' "${APP:-}" | sed 's/[^A-Za-z0-9_.]/_/g; s/^[^A-Za-z_]/_&/')

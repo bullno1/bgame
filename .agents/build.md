@@ -261,6 +261,15 @@ it, the second under gdbserver with gdb here. `deck.sh` is sourced by all of the
   `deck-debug`.
 - ssh never checks the host key (`deck_ssh`), as the client does not: a development Deck is
   reimaged and readdressed.
+- ssh is held to public keys and not run in batch mode (`DECK_SSH`). An unpaired Deck must
+  fail at once, where it would otherwise stop a script at a password prompt: `deck-pair`
+  tells a paired Deck by a plain ssh that works. Batch mode does that too, but it also
+  silences what ssh itself asks to unlock a key, a card's PIN among them, and the user's
+  key is on a card: with it the first connection was refused without a question. An
+  agent's own question never passed through ssh and was asked either way. Checked
+  against an sshd of the session's own: an agent that confirms each use, and a key file
+  with a passphrase standing in for the card, on a pseudo-terminal, also with no stdin
+  and the output captured as the scripts call it. Not tried: a card.
 - Checked against a stand-in Deck on one machine: a service that validates the pairing
   request with the real service's `write_key`, a fake Steam that answers the real
   `devkit-utils` scripts over their pipe, refuses a name outside the pattern and runs the
