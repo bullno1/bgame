@@ -4,12 +4,30 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
+#include "internal.h"
 
 #define BGAME_STEAM_DECK_HINT "SteamDeck"
 #define BGAME_STEAM_PAD_INFO_ENV "SteamVirtualGamepadInfo"
 #define BGAME_STEAM_PAD_CONFIGS "steamapps/common/Steam Controller Configs"
 #define BGAME_STEAM_PAD_REVERSED "\"reverse_button_diamond_layout_v2\""
 #define BGAME_STEAM_PATH_MAX 1024
+
+static bool bgame__steam_is_deck;
+
+static void
+bgame_check_steam_deck(void) {
+	if ((bgame__steam_is_deck = SDL_GetHintBoolean(BGAME_STEAM_DECK_HINT, false))) {
+		BFMT_DEBUG("SteamDeck detected");
+	}
+}
+
+BGAME_ON_LOAD(bgame_check_steam_deck) {
+	bgame_check_steam_deck();
+}
+
+BGAME_AFTER_RELOAD(bgame_check_steam_deck) {
+	bgame_check_steam_deck();
+}
 
 static const char*
 bgame_steam_slot_value(const char* slot, const char* key) {
@@ -76,7 +94,7 @@ bgame_steam_preferences_reversed(const char* path) {
 
 bool
 bgame_steam_is_deck(void) {
-	return SDL_GetHintBoolean(BGAME_STEAM_DECK_HINT, false);
+	return bgame__steam_is_deck;
 }
 
 bool
