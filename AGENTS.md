@@ -62,8 +62,8 @@ a build script waits for.
   (`bgame-loader`); the rest is linked into the module, which a reloadable build unloads and
   loads again, while CF stays in the host. What lives on which side decides what survives a
   reload (`.agents/app-scenes.md`).
-- `src/*/gen` are shader headers a build generates into the source tree, ignored by git and
-  shared by every build directory.
+- A build generates nothing into the source tree: the header of a compiled shader is in the
+  build directory, per target (`.agents/build.md`).
 - `tools` is `bgame-shaderc` and `bgame-inspector`, `emscripten` the web page's shell, `snippets` code to copy into
   a project.
 
@@ -81,11 +81,12 @@ project's. They show a rule at work and how it was checked; none of it is part o
   the sandbox's display or in a headless compositor, input from a session. Also CI, the static,
   steamrt, appimage, web and msvc builds, where SDL and OpenSSL come from, generated shader
   headers, the subsystem and the console of a Windows app, a Steam Deck: pairing,
-  finding one on the network, uploading, running and debugging a build on it.
+  finding one on the network, uploading, running and debugging a build on it, hot reload
+  on it.
 - `.agents/app-scenes.md`: the app's setup in `main.c` (window, asset and user directory mounts,
   PhysFS write paths); writing a scene: `SCENE_VAR`, what `init` guards on a reinit, the reload
-  hooks, scene arguments, a switch against a push; a scene's coroutines and bgame's group of
-  them; anything that must survive a hot reload.
+  hooks, scene arguments, a switch against a push; a scene's coroutines, bgame's group of
+  them and where one waits, seen from gdb; anything that must survive a hot reload.
 - `.agents/text-i18n.md`: any text shown to the player: `bgame_print` and friends,
   `bgame_ui_text`, rich text and text styles, the text theme, translations and
   `cmd/linux/extract`, a keyboard key drawn as a keycap.

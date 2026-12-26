@@ -39,8 +39,7 @@ before each `bgame_ui_layout_begin` with an explicit frame): it also needs the i
 bgame source compiled by hand goes ahead of the archive to stand in for its unit, and that
 compile needs the build's `-DNDEBUG`, or bsfn asserts that the module was never bound. Sessions
 are also sandboxed and cannot see the user's processes: if `./cmd/linux/watch` is running, it
-builds on every write under the directories of `WATCH_DIRS` (`bgame.env`), including the
-headers a build generates into its `src/gen`. Every build script of a Unix platform (linux,
+builds on every write under the directories of `WATCH_DIRS` (`bgame.env`). Every build script of a Unix platform (linux,
 web, steamrt, appimage, msvc-wine) takes a lock on its build directory, a `flock`
 (`lock_build_dir` of `cmd/common.sh`), held
 from before the configure until the script ends. So a session runs a build whenever it wants
@@ -61,8 +60,8 @@ fail CMake's `try_compile` (the s2n probes) and can wedge `.ninja_deps` ("premat
 recovering" on every run, everything rebuilt every time; repair with `ninja -t recompact`), and
 the same race can leave an object recorded with no dependencies, which then never rebuilds when
 a header changes: `ninja -t deps | grep "#deps 0,"` finds them, touching their sources fixes
-them. Not covered: `cmd/win/build.bat`, a `cmake` or `ninja` run by hand in the directory, and
-builds in two directories at once, which share the generated shader headers. A build after an
+them. Not covered: `cmd/win/build.bat` and a `cmake` or `ninja` run by hand in the directory.
+A build after an
 edit is still the watcher's when one runs, and waiting for it is a wait for the reload
 (`wait_reload` in `rc.md`) or for the module's time to pass the source's, not a second build.
 Whether one is running is asked with a write, not by watching the log for a while: the watcher
@@ -160,10 +159,25 @@ sets the glibc floor (the binary needs 2.34 today, so Ubuntu 22.04 runs it), and
   has both.
 - `cmd/appimage/run` needs FUSE on the host; `--appimage-extract-and-run` is the way
   without it.
-- Generated shader headers (the game's `src/gen`, bgame's `src/draw/gen`) are in the source
-  tree and shared by every build directory. A build in another directory at the same time, the
-  watcher's above all, can rewrite one under a compile, which clang reports as a crash with
-  exit code 135 (a bus error) in the file that includes it: run the build again.
+- A build generates nothing into the source tree. The header of a compiled shader is its
+  target's own, in the build directory, attached as a header file set, which also puts
+  its directory on the target's include path (`bgame_target_shader`). The headers were in
+  the source tree once (`src/gen`), shared by every build directory, and that cost three
+  things. ninja keeps the dependencies of a step with a depfile in its log against the
+  output's time, so a header another directory wrote ran its step again in this one, same
+  bytes or not, and that write ran it again in the other: a build in one directory made
+  the next build in any other regenerate every header and relink, and two watchers, the
+  Linux one and `deck-watch`, built without end on a single change. A build in another
+  directory at the same time could rewrite a header under a compile, which clang reported
+  as a crash with exit code 135 (a bus error). And a build woke the watchers with its own
+  writes. Two fixes that kept the shared headers were made and dropped: `bgame-shaderc`
+  leaving an output with the same content alone, refused by the user's word that the
+  compiler writes what it is told to and knows nothing of what is there, and a copy into
+  the source tree made only when the content differs, which still shared the file. A
+  header left in an old checkout's `src/gen` is never found: the include is in angle
+  brackets under `bgame/gen`. Not tried with the file set: the web, AppImage and Windows
+  builds, the last on the Visual Studio generator, for which the rule makes its output
+  directory itself.
 
 ## A Steam Deck
 
@@ -172,7 +186,9 @@ command line: its source (`steamos-devkit`, `register` and `new_or_ensure_game` 
 `client/devkit_client`) and the Deck's side of it (`steamos-devkit-service`, the `/register`
 handler and its hooks) are the reference for what is sent. `deck-upload` puts the static
 steamrt build there as a devkit title, `deck-run` and `deck-debug` upload and then start
-it, the second under gdbserver with gdb here. `deck.sh` is sourced by all of them.
+it, the second under gdbserver with gdb here. `deck-watch` is hot reload on a Deck: it
+puts the reloadable build there, starts it, and pushes every build of the watched
+directories after it. `deck.sh` is sourced by all of them.
 
 - The key is the first `ssh-rsa` key of the ssh agent, by the user's word: no key file is
   made or read, the devkit client's own key is not shared, and ssh logs in through the agent
@@ -211,7 +227,8 @@ it, the second under gdbserver with gdb here. `deck.sh` is sourced by all of the
   it to fit the pattern the client checks before it uploads (`GAMEID_ALLOWED_PATTERN` of
   its `gui2`): Steam answers a name outside it, one that starts with a digit for one, with
   "missing/invalid arguments" and nothing more.
-- Only a static build goes to a Deck: a reloadable one installs nothing. `deck-upload`
+- `deck-upload` sends the static build, and `deck-run` and `deck-debug` through it: a
+  reloadable one installs nothing, and is `deck-watch`'s alone. `deck-upload`
   builds it first, every time and not only when there is none, by the user's word that it
   should not be a separate step: a build that is behind the sources is as silent as an
   upload that is behind the build. It holds the build directory's lock over the build and
@@ -240,6 +257,46 @@ it, the second under gdbserver with gdb here. `deck.sh` is sourced by all of the
   (Steam not running, an error for an answer). The registration still goes by the word of
   success in its output, which a Deck gave. What a failed start shows leaves out the line
   with Steam's session token, since it is what gets pasted into a report.
+- `deck-watch` needs nothing of the loader: the loader reloads on a file renamed over the
+  module, which is how rsync writes by default, and an asset reloads the same way. Never
+  `--inplace`, nor a copy that writes the file where it is: that writes into the file the
+  game has mapped.
+- What it sends is picked by name from the build's output directory (`build_and_stage`),
+  there being no install: the loader, the module and the shared libraries, without the
+  debug files. The copy into the stage is made under the build directory's lock and the
+  push after the lock is given up, as in `deck-upload`.
+- It goes into the same title, beside the static build's `bin` and never into it:
+  `bgame_app_mount_assets` takes `assets.bin` beside the executable first, and a static
+  upload leaves one in `bin`, which nothing deletes. The assets directory goes to the
+  title's directory, the launcher's working directory, where a reloadable build mounts
+  `./assets`. The two directories are mirrors, pushed with `--delete`, the one exception
+  to deleting nothing on the Deck: only the push writes there, and an asset removed here
+  that still loads there hides a mistake.
+- The libraries are found through `LD_LIBRARY_PATH` in the launcher: the build's runpath
+  is the build container's path, and the loader opens the module by its bare name through
+  the same search. It is put ahead of what is there and not in its place, since the
+  Steam runtime's container has its own directories in it. `$ORIGIN` as the runpath, as
+  in `cmake/appimage.cmake`, was not taken: the launcher is the script's to write, and
+  the build stays as it is.
+- Only the module reloads. A push that sent anything else (the loader, CF) says to
+  restart the game, read off rsync's list of what it sent (`report_restart`).
+- A push that fails is reported and the loop goes on: rsync sends the state, so the next
+  change brings what was missed. Its tests are not run, the Linux watcher's being the
+  same ones.
+- rsync compares times by the second, so a module of the same size built within the
+  second of the last is not sent. A build is slower than that; a check that only
+  touches the module is not, and waits a second between two.
+- Started again while the game runs, it starts no second one (`game_running`). The test
+  is the executable of a running process, by the end of its path: read from outside the
+  container the path may not begin with the home directory, and a push over the loader
+  leaves " (deleted)" after it. Not tried on a Deck.
+- The follower of the game's output is the ssh itself as the background job, never
+  `deck_ssh`: a function in the background is a subshell, and ending it leaves the ssh.
+- The launcher stays the reloadable one when the watcher ends, since the title started
+  from the library is still a game; `deck-upload` writes the static one back.
+- It runs beside the Linux watcher: the two build directories share nothing a build
+  writes, so each builds once for a change, of a source or of a shader (the AppImage
+  section has what they once shared).
 - gdb reaches gdbserver through ssh's stdio forward as a pipe target, so gdbserver listens
   on the Deck's loopback only (it has no authentication) and nothing is left behind here.
   Nothing may connect to that port first to see whether it is open: gdbserver runs with
@@ -283,6 +340,17 @@ it, the second under gdbserver with gdb here. `deck.sh` is sourced by all of the
   has no agent with the key: the pairing, the upload, the registration and Steam starting
   the game from `launch.sh`. Not tried there: the output followed by `deck-run` with the
   start read off the launcher, the game under gdbserver in the container, the keepalive.
+  `deck-watch` was checked against a smaller stand-in: stubs for ssh and Steam's two
+  calls, with the real rsync and inotifywait, and the game's count of reloads read over
+  remote control. Once with a stub for the container's build and the Linux reloadable
+  build as the game, as `sh` of bash and of busybox; once with the real SDK building the
+  reloadable steamrt configuration in a copy of the project, so that the edits of the
+  check were the copy's, and that build as the game, where an edited log line came
+  out of the running game. The launcher it writes was also run in the runtime's platform
+  image, as far as the module loads: there is no display there. A build with nothing to
+  do takes 0.4 s through the container, which is what it adds to every change. The
+  Linux watcher ran beside it in that copy, for the count of builds each makes of one
+  change. Not tried for it: a Deck, a Deck that goes away while the output is followed.
   Not tried anywhere: `ss` and `avahi-browse` themselves,
   which a session cannot run (python-zeroconf can browse from a session, having a socket
   of its own), and Ctrl-C in gdb through the pipe target.

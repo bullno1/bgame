@@ -1,0 +1,109 @@
+#!/bin/sh -e
+
+CMD_DIR=$(dirname "$0")
+RELOADABLE=ON
+. "${CMD_DIR}/../common.sh"
+. "${CMD_DIR}/deck.sh"
+
+OUT=".build/steamrt/${BUILD_DIR}"
+BIN="bin/steamrt/${BUILD_DIR}"
+STAGE="${OUT}/deck"
+ASSETS=assets
+DECK_DIR="devkit-game/${DECK_TITLE}"
+DECK_CHMOD="--chmod=Du=rwx,Dgo=rx,Fu=rwx,Fog=rx"
+
+build_and_stage() {
+	lock_build_dir "${OUT}"
+	if RELOADABLE=ON BUILD_TYPE="${BUILD_TYPE}" BGAME_LOCKED_BUILD_DIR="${OUT}" "${CMD_DIR}/build" 9>&- \
+		&& mkdir -p "${STAGE}" \
+		&& rsync -a --delete \
+			--exclude='*.dbg' --exclude='*.sym' \
+			--include="/${APP}" --include="/${APP}.so" --include='/lib*.so' --include='/lib*.so.*' \
+			--exclude='*' \
+			"${BIN}/" "${STAGE}/" 9>&-
+	then
+		STAGED=0
+	else
+		STAGED=1
+	fi
+	exec 9>&-
+	return "${STAGED}"
+}
+
+push_assets() {
+	rsync -az --delete "${DECK_CHMOD}" -e "${DECK_SSH}" \
+		"${ASSETS}/" \
+		"${DECK_LOGIN}@${DECK_ADDR}:${DECK_DIR}/assets/"
+}
+
+push_build() {
+	DECK_PUSHED=$(rsync -az --delete "${DECK_CHMOD}" --out-format='%n' -e "${DECK_SSH}" \
+		"${STAGE}/" \
+		"${DECK_LOGIN}@${DECK_ADDR}:${DECK_DIR}/reloadable/")
+}
+
+report_restart() {
+	DECK_STALE=$(printf '%s\n' "${DECK_PUSHED}" | grep -v -x -e "${APP}.so" -e './' -e '' | tr '\n' ' ')
+	if [ -n "${DECK_STALE}" ]
+	then
+		echo "Restart ${APP} on ${DECK_NAME}, more than its module changed: ${DECK_STALE}"
+	fi
+}
+
+game_running() {
+	deck_ssh "for EXE in /proc/[0-9]*/exe; do readlink \"\${EXE}\"; done 2> /dev/null | grep -q -e '/${DECK_DIR}/reloadable/${APP}\$' -e '/${DECK_DIR}/reloadable/${APP} (deleted)\$'"
+}
+
+build_and_stage
+
+deck_find
+deck_sync_utils
+deck_ssh mkdir -p "${DECK_DIR}"
+push_assets
+push_build
+deck_write_launcher 'env LD_LIBRARY_PATH="$PWD/reloadable${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"'" reloadable/${APP}" "$@"
+deck_register
+
+if game_running
+then
+	echo "${APP} is already running on ${DECK_NAME}"
+	report_restart
+	DECK_TAIL_FROM=0
+else
+	deck_run_game
+	DECK_TAIL_FROM=+1
+fi
+
+${DECK_SSH} -n "${DECK_LOGIN}@${DECK_ADDR}" tail -n "${DECK_TAIL_FROM}" -F "${DECK_DIR}/output.log" &
+DECK_TAIL=$!
+trap 'kill "${DECK_TAIL}" 2> /dev/null || true' EXIT
+trap 'exit 130' INT TERM
+
+case " ${WATCH_DIRS} " in
+	*" ${ASSETS} "*)
+		;;
+	*)
+		WATCH_DIRS="${WATCH_DIRS} ${ASSETS}"
+		;;
+esac
+
+echo "Watching ${WATCH_DIRS}"
+inotifywait -r -m -q -e CLOSE_WRITE ${WATCH_DIRS} | while read -r _
+do
+	drain_events
+	echo "Building"
+	if ! push_assets
+	then
+		echo "Could not push the assets to ${DECK_NAME}"
+	fi
+	if ! build_and_stage
+	then
+		echo "Build failed"
+	elif ! push_build
+	then
+		echo "Could not push the build to ${DECK_NAME}"
+	else
+		report_restart
+		echo "Pushed to ${DECK_NAME}"
+	fi
+done

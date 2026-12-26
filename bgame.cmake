@@ -108,8 +108,6 @@ function (bgame_pack_assets OUTPUT DIR)
 	install(FILES "${OUTPUT}" DESTINATION bin COMPONENT bgame-app)
 endfunction ()
 
-# compile_<type>_shader(INPUT VAR_NAME OUTPUT [INCLUDE_DIRS <dir>...] [DEFINES <name>[=<value>]...] [DEPENDS <file>...])
-#
 # Compiles with bgame-shaderc (tools/shaderc.c) into a C header.
 #
 # BGAME_SHADER_STAGE is always defined, as a plain number so it means the same with or without
@@ -120,8 +118,25 @@ endfunction ()
 # DEFINES: more preprocessor macros.
 # DEPENDS: only for an include that is itself generated. Everything a shader includes,
 # transitively, is tracked through the depfile the compiler writes.
-function (bgame_compile_shader TYPE INPUT VAR_NAME OUTPUT)
-	cmake_parse_arguments(PARSE_ARGV 4 ARG "" "" "INCLUDE_DIRS;DEFINES;DEPENDS")
+function (bgame_target_shader TARGET TYPE)
+	cmake_parse_arguments(PARSE_ARGV 2 ARG "" "INPUT;VAR_NAME;HEADER" "INCLUDE_DIRS;DEFINES;DEPENDS")
+	if (
+		NOT DEFINED ARG_INPUT
+		OR NOT DEFINED ARG_VAR_NAME
+		OR DEFINED ARG_UNPARSED_ARGUMENTS
+		OR DEFINED ARG_KEYWORDS_MISSING_VALUES
+	)
+		message(FATAL_ERROR "target_${TYPE}_shader(${TARGET} ...) takes INPUT <file> VAR_NAME <name> [HEADER <path>] [INCLUDE_DIRS <dir>...] [DEFINES <name>[=<value>]...] [DEPENDS <file>...]")
+	endif ()
+
+	cmake_path(ABSOLUTE_PATH ARG_INPUT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE INPUT)
+	if (NOT DEFINED ARG_HEADER)
+		cmake_path(RELATIVE_PATH INPUT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE ARG_HEADER)
+		string(APPEND ARG_HEADER ".h")
+	endif ()
+	set(INCLUDE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}.include")
+	set(HEADER "${INCLUDE_ROOT}/bgame/gen/${ARG_HEADER}")
+	cmake_path(GET HEADER PARENT_PATH HEADER_DIR)
 
 	set(INCLUDE_FLAGS "")
 	foreach (DIR IN LISTS ARG_INCLUDE_DIRS)
@@ -152,14 +167,15 @@ function (bgame_compile_shader TYPE INPUT VAR_NAME OUTPUT)
 		list(APPEND DEFINE_FLAGS "-D${DEFINE}")
 	endforeach ()
 
-	set(DEPFILE "${CMAKE_CURRENT_BINARY_DIR}/${VAR_NAME}.d")
+	set(DEPFILE "${HEADER}.d")
 
 	add_custom_command(
-		OUTPUT ${OUTPUT}
+		OUTPUT "${HEADER}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${HEADER_DIR}"
 		COMMAND bgame-shaderc
 			--type=${TYPE}
-			--varname=${VAR_NAME}
-			--header=${OUTPUT}
+			--varname=${ARG_VAR_NAME}
+			--header=${HEADER}
 			--depfile=${DEPFILE}
 			${INCLUDE_FLAGS}
 			${DEFINE_FLAGS}
@@ -167,22 +183,27 @@ function (bgame_compile_shader TYPE INPUT VAR_NAME OUTPUT)
 		DEPENDS ${INPUT} ${ARG_DEPENDS} bgame-shaderc
 		DEPFILE ${DEPFILE}
 	)
+	target_sources(${TARGET} PRIVATE
+		FILE_SET bgame_gen TYPE HEADERS
+		BASE_DIRS "${INCLUDE_ROOT}"
+		FILES "${HEADER}"
+	)
 endfunction ()
 
-function (compile_draw_shader INPUT VAR_NAME OUTPUT)
-	bgame_compile_shader(draw ${INPUT} ${VAR_NAME} ${OUTPUT} ${ARGN})
+function (target_draw_shader TARGET)
+	bgame_target_shader(${TARGET} draw ${ARGN})
 endfunction ()
 
-function (compile_vertex_shader INPUT VAR_NAME OUTPUT)
-	bgame_compile_shader(vertex ${INPUT} ${VAR_NAME} ${OUTPUT} ${ARGN})
+function (target_vertex_shader TARGET)
+	bgame_target_shader(${TARGET} vertex ${ARGN})
 endfunction ()
 
-function (compile_fragment_shader INPUT VAR_NAME OUTPUT)
-	bgame_compile_shader(fragment ${INPUT} ${VAR_NAME} ${OUTPUT} ${ARGN})
+function (target_fragment_shader TARGET)
+	bgame_target_shader(${TARGET} fragment ${ARGN})
 endfunction ()
 
-function (compile_shape_shader INPUT VAR_NAME OUTPUT)
-	bgame_compile_shader(shape ${INPUT} ${VAR_NAME} ${OUTPUT} ${ARGN})
+function (target_shape_shader TARGET)
+	bgame_target_shader(${TARGET} shape ${ARGN})
 endfunction ()
 
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR})
@@ -230,7 +251,7 @@ add_custom_target(bgame-shader-builtins ALL
 
 # config.json is the compile_commands.json of shaders: written from cmake/glsl.json.in,
 # launch the server with `--config-file` on it. The include path is what the build uses, in
-# the same order: every INCLUDE_DIRS given to compile_<type>_shader, then include/glsl, then
+# the same order: every INCLUDE_DIRS given to target_<type>_shader, then include/glsl, then
 # the builtins dumped above. All paths are absolute, so the server's `--cwd` does not matter.
 # One missing include directory makes the server reject the whole config, and the builtins
 # only exist after a build.

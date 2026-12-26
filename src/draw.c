@@ -5,7 +5,7 @@
 #include <cute_draw.h>
 #include <cute_sprite.h>
 #include <math.h>
-#include "draw/gen/sprite_tiled_shd.h"
+#include <bgame/gen/src/draw/sprite_tiled.glsl.h>
 
 BGAME_VAR(CF_Shader, bgame_sprite_tiled_shader) = { 0 };
 

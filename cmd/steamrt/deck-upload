@@ -29,18 +29,6 @@ rsync -az --chmod=Du=rwx,Dgo=rx,Fu=rwx,Fog=rx -e "${DECK_SSH}" \
 	"${DECK_LOGIN}@${DECK_ADDR}:devkit-game/${DECK_TITLE}/"
 deck_write_launcher "bin/${APP}"
 
-REGISTERED=$(deck_ssh_stdin sh -s 2>&1 <<EOF || true
-python3 devkit-utils/steam-client-create-shortcut --parms '{"gameid": "${DECK_TITLE}", "directory": "'"\${HOME}"'/devkit-game/${DECK_TITLE}", "argv": ["launch.sh"], "env": {}, "settings": {"steam_play": "0", "compat_tool": "SteamLinuxRuntime_4"}, "force_appid": "", "lepton_args": ""}'
-EOF
-)
-case "${REGISTERED}" in
-	*'{"success":'*)
-		;;
-	*)
-		echo "Steam on ${DECK_NAME} did not register ${APP}:" >&2
-		printf '%s\n' "${REGISTERED}" >&2
-		exit 1
-		;;
-esac
+deck_register
 
 echo "Uploaded ${APP} to ${DECK_NAME}"

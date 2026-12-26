@@ -3,9 +3,15 @@
 ## Compiling
 
 - Shaders compile with `bgame-shaderc` (`tools/shaderc.c`, a C port of the cute-shaderc front
-  end) through `compile_*_shader(... INCLUDE_DIRS <dir>)` in the game's `src/CMakeLists.txt`.
+  end) through `target_*_shader(<target> INPUT <file> VAR_NAME <name> INCLUDE_DIRS <dir>)`
+  in the game's `src/CMakeLists.txt`, called in the directory that creates the target,
+  since CMake ties a custom command's output to targets of the same directory.
   It writes a depfile covering every include, transitively, so includes are never listed by
-  hand. `include/glsl` is always on the search path and `BGAME_SHADER_STAGE` is always defined,
+  hand. The header is the target's, in the build directory, and a unit of the target
+  includes it as `<bgame/gen/...>`: by default the input's path from the directory of the
+  call with `.h` after it, `HEADER` for another (`build.md` has why it is not in the
+  source tree).
+  `include/glsl` is always on the search path and `BGAME_SHADER_STAGE` is always defined,
   as a plain number so it is right even without the header (`include/glsl/bgame.glsl` has the
   number of each stage): `#include "bgame.glsl"` for the names and `Varying(X)`, an `out` in a
   vertex shader and an `in` in a fragment shader. The game's `src/glsl/varyings.glsl` declares
@@ -20,7 +26,7 @@
   let anyone else set it. Name project includes `.glsl` for syntax highlighting. Editor and
   checker setup is under "GLSL tooling" below.
 - A shader for CF's built-in 3D shapes (`cf_make_draw3d_shape_shader`) is compiled with
-  `compile_shape_shader` and loaded with `bgame_load_shape_shader`. Its header holds the
+  `target_shape_shader` and loaded with `bgame_load_shape_shader`. Its header holds the
   snippet's source with the includes resolved and the macros expanded, not bytecode: CF
   stitches the snippet between its own stroke and solid pipelines, whose text is private to
   `cute_draw3d.cpp`, and compiles both when the shader is made, which every build of CF can

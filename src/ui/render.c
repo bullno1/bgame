@@ -4,7 +4,7 @@
 #include <bgame/shader.h>
 #include <cute_app.h>
 #include <cute_draw.h>
-#include "gen/overlay_shd.h"
+#include <bgame/gen/src/ui/overlay.glsl.h>
 
 BGAME_VAR(CF_Shader, ui_overlay_shader) = { 0 };
 

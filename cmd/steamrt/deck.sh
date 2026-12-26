@@ -117,6 +117,22 @@ exec stdbuf -oL ${DECK_COMMAND} > output.log 2>&1
 EOF
 }
 
+deck_register() {
+	REGISTERED=$(deck_ssh_stdin sh -s 2>&1 <<EOF || true
+python3 devkit-utils/steam-client-create-shortcut --parms '{"gameid": "${DECK_TITLE}", "directory": "'"\${HOME}"'/devkit-game/${DECK_TITLE}", "argv": ["launch.sh"], "env": {}, "settings": {"steam_play": "0", "compat_tool": "SteamLinuxRuntime_4"}, "force_appid": "", "lepton_args": ""}'
+EOF
+	)
+	case "${REGISTERED}" in
+		*'{"success":'*)
+			;;
+		*)
+			echo "Steam on ${DECK_NAME} did not register ${APP}:" >&2
+			printf '%s\n' "${REGISTERED}" >&2
+			return 1
+			;;
+	esac
+}
+
 deck_run_game() {
 	DECK_LOG="devkit-game/${DECK_TITLE}/output.log"
 	if ! DECK_STARTED=$(deck_ssh "rm -f ${DECK_LOG} && python3 devkit-utils/steam-devkit-rpc run-game gameid=${DECK_TITLE} 2>&1 && timeout ${DECK_START_TIMEOUT} sh -c 'until [ -e ${DECK_LOG} ]; do sleep 0.2; done'" 2>&1)

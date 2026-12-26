@@ -47,9 +47,7 @@ set(SOURCES
 	"src/ui/inspect_imgui.c"
 	"src/ui/tween.c"
 	"src/internal.c"
-	"src/ui/gen/overlay_shd.h"
 	"src/draw.c"
-	"src/draw/gen/sprite_tiled_shd.h"
 	"src/rc.c"
 	"src/rc/input.c"
 	"src/rc/gamepad.c"
@@ -66,18 +64,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	list(APPEND SOURCES "src/rc/linux.c")
 endif()
 
-compile_draw_shader(
-	${CMAKE_CURRENT_SOURCE_DIR}/src/ui/overlay.glsl
-	bgame_ui_overlay_shd_bytecode
-	${CMAKE_CURRENT_SOURCE_DIR}/src/ui/gen/overlay_shd.h
-)
-compile_draw_shader(
-	${CMAKE_CURRENT_SOURCE_DIR}/src/draw/sprite_tiled.glsl
-	bgame_sprite_tiled_shd_bytecode
-	${CMAKE_CURRENT_SOURCE_DIR}/src/draw/gen/sprite_tiled_shd.h
-)
-
 add_library(bgame STATIC "${SOURCES}")
+target_draw_shader(bgame
+	INPUT src/ui/overlay.glsl
+	VAR_NAME bgame_ui_overlay_shd_bytecode
+)
+target_draw_shader(bgame
+	INPUT src/draw/sprite_tiled.glsl
+	VAR_NAME bgame_sprite_tiled_shd_bytecode
+)
 if (TARGET bgame-inspector)
 	set_source_files_properties(src/ui/inspect_imgui.c PROPERTIES COMPILE_DEFINITIONS
 		"BGAME_INSPECTOR_PATH=\"$<TARGET_FILE:$<IF:$<BOOL:${RELOADABLE}>,bgame-inspector-loader,bgame-inspector>>\""
