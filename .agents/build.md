@@ -164,3 +164,116 @@ sets the glibc floor (the binary needs 2.34 today, so Ubuntu 22.04 runs it), and
   tree and shared by every build directory. A build in another directory at the same time, the
   watcher's above all, can rewrite one under a compile, which clang reports as a crash with
   exit code 135 (a bus error) in the file that includes it: run the build again.
+
+## A Steam Deck
+
+`cmd/steamrt/deck-pair` pairs with a Deck the way Valve's devkit client does, which has no
+command line: its source (`steamos-devkit`, `register` and `new_or_ensure_game` of
+`client/devkit_client`) and the Deck's side of it (`steamos-devkit-service`, the `/register`
+handler and its hooks) are the reference for what is sent. `deck-upload` puts the static
+steamrt build there as a devkit title, `deck-run` and `deck-debug` upload and then start
+it, the second under gdbserver with gdb here. `deck.sh` is sourced by all of them.
+
+- The key is the first `ssh-rsa` key of the ssh agent, by the user's word: no key file is
+  made or read, the devkit client's own key is not shared, and ssh logs in through the agent
+  with whatever it holds. It has to be RSA: the service refuses a key of any other type. The
+  comment sent is the client's form of one and not the key's own, since it has to be one
+  word: the dialog on the Deck shows the third word of the request.
+- The request ends with a fixed phrase the client sends. The service does not check it
+  today; it is sent in case a version does.
+- The last Deck that answered is remembered (`DECK_LAST`) and asked first, over HTTP, and
+  mDNS only when it does not answer or another is asked for (`deck_find`). mDNS alone is not
+  enough: a Deck on a LAN, with its devkit service answering over HTTP, answered no mDNS
+  question, multicast or unicast, not even for its own address, while three other hosts
+  answered the same one. It only announces itself, so it is seen for as long as avahi still
+  caches the last announcement. The service has `ForcePublishInterval` (its `[Settings]`)
+  to announce on a timer, off by default; not tried.
+- Only `avahi-browse` is asked, and only for IPv4, which is all the service listens on.
+  `DECK` in the environment, or the argument of `deck-pair`, is a name, a host name or an
+  address: it picks one of several, and an address mDNS does not know is used as it is.
+  What is remembered is whatever answered last, so with several Decks it is the one last
+  named.
+- The login is asked of the service, not read from the mDNS record, so a Deck given by
+  address needs nothing else.
+- Registering and starting a title go through Valve's own scripts, which run on the Deck
+  and are no part of SteamOS: the devkit client copies its `client/devkit-utils` there on
+  every connection, and so does `deck_sync_utils`, from a clone of the client at a pinned
+  commit (`DEVKIT_COMMIT`), fetched on first use and again when the pin moves. They are not
+  rewritten here because they speak the Steam client's private pipe protocol and change
+  with it: moving the pin follows them. The pin is the commit whose scripts and service
+  everything here was read against, so a moved pin means reading what changed. The clone is
+  beside `DECK_LAST` and not under a project's `.build`: it belongs to no project, and
+  `deck-pair` needs no project root. Nothing is deleted on the Deck, as the client deletes
+  nothing: a script a later commit drops stays there.
+- A title is a name and needs no app id: Steam keeps it as a shortcut that is no Steam
+  game. An app id only matters to a game that uses Steamworks (the client's "Force AppID"
+  writes `steam_appid.txt`). The name is not the app's as it is but `DECK_TITLE`, made from
+  it to fit the pattern the client checks before it uploads (`GAMEID_ALLOWED_PATTERN` of
+  its `gui2`): Steam answers a name outside it, one that starts with a digit for one, with
+  "missing/invalid arguments" and nothing more.
+- Only a static build goes to a Deck: a reloadable one installs nothing. `deck-upload`
+  builds it first, every time and not only when there is none, by the user's word that it
+  should not be a separate step: a build that is behind the sources is as silent as an
+  upload that is behind the build. It holds the build directory's lock over the build and
+  the install, handing it to `build` as msvc-wine's `build` does to `configure`, and gives
+  it up as soon as the stage is made, unlike a build script: a Deck that does not answer
+  must not hold up the watcher's builds.
+- What is uploaded is what CMake installs for the `bgame-app` component, as for the
+  AppImage, so a game adds a file to both with one `install`. Nothing is deleted on the
+  Deck, the client's default, so what the game writes beside itself stays.
+- Steam is only ever told to run `launch.sh`, a file `deck_write_launcher` writes on the
+  Deck, never part of the upload. The arguments and the debugger are in that file and not
+  in the title's command line or environment: how Steam splits a command line is not
+  known, and the Deck's script keeps the old environment when it is given an empty one.
+  `deck-upload` and the end of `deck-debug` write the plain one, so the title started from
+  the Deck's library is the game and not a gdbserver waiting for a debugger.
+- The launcher sends the game's output to a file in the title's directory, which `deck-run`
+  follows: the log of Steam that would hold it holds everything else too. The game's
+  stdout is block buffered into a file, hence `stdbuf`, which the runtime has, as it has
+  gdbserver (its package list is published beside its images).
+- That Steam started the title is read off the launcher, not off Steam's answer
+  (`deck_run_game`): the launcher's output file is removed before the request and awaited
+  after it, since the launcher's shell creates it before the game runs. `steam-devkit-rpc`
+  waits five seconds for the answer and then exits with success all the same, which is
+  all Valve's client looks at; on a Deck the game was running while a check for the
+  script's word of success had already failed the run. Only a refusal ends it at once
+  (Steam not running, an error for an answer). The registration still goes by the word of
+  success in its output, which a Deck gave. What a failed start shows leaves out the line
+  with Steam's session token, since it is what gets pasted into a report.
+- gdb reaches gdbserver through ssh's stdio forward as a pipe target, so gdbserver listens
+  on the Deck's loopback only (it has no authentication) and nothing is left behind here.
+  Nothing may connect to that port first to see whether it is open: gdbserver runs with
+  `--once` and would take the probe for its debugger, so the wait asks `ss`. The symbols
+  are the local binary's, which is why `deck-debug` uploads first: an older binary on the
+  Deck would be debugged with the wrong lines. Libraries are read from the Deck (gdb's
+  default sysroot for a remote target), which is correct for a container whose files are
+  not here; how long that takes over ssh is not measured.
+- Every ssh shares one connection that outlives the script (`DECK_SSH`): the agent is asked
+  for the key once per connection, a run makes a dozen, and an agent that confirms each
+  use asked that often. Three things follow. The connection is a process that stays, so
+  no ssh may start while the build directory's lock is held, or it holds the lock for as
+  long as it lives: `deck-upload` gives the lock up first. Its socket is named by the login
+  and the host under the runtime directory, not by ssh's hash under the cache, since a
+  socket's path is short and ssh adds to it. And a Deck that went away would leave it
+  hanging, hence the keepalive; not tried.
+- An ssh that sends nothing runs without stdin (`deck_ssh`, against `deck_ssh_stdin`):
+  ssh reads whatever its stdin has, which is the input meant for gdb at the end of
+  `deck-debug`.
+- ssh never checks the host key (`deck_ssh`), as the client does not: a development Deck is
+  reimaged and readdressed.
+- Checked against a stand-in Deck on one machine: a service that validates the pairing
+  request with the real service's `write_key`, a fake Steam that answers the real
+  `devkit-utils` scripts over their pipe, refuses a name outside the pattern and runs the
+  title's command from its directory (which is what is assumed of Steam), a small CMake
+  project as the game, a stub `avahi-browse`, `podman` and `ss`, with the real rsync,
+  gdbserver and gdb, as `sh` of bash and of busybox. ssh is real in one pass, against an
+  sshd of the session's own with an agent holding the key, where the count of logins is
+  read from sshd's log, and a stub that runs the command locally in the other. Also for
+  real: the fetch of the pinned commit, the lookup against a Deck, gdb reading a steamrt
+  binary's separate debug file. On a Deck, by the user's runs and not a session's, which
+  has no agent with the key: the pairing, the upload, the registration and Steam starting
+  the game from `launch.sh`. Not tried there: the output followed by `deck-run` with the
+  start read off the launcher, the game under gdbserver in the container, the keepalive.
+  Not tried anywhere: `ss` and `avahi-browse` themselves,
+  which a session cannot run (python-zeroconf can browse from a session, having a socket
+  of its own), and Ctrl-C in gdb through the pipe target.

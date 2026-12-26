@@ -80,7 +80,8 @@ project's. They show a rule at work and how it was checked; none of it is part o
 - `.agents/build.md`: the first build or run of a session: the watcher and ninja, the game on
   the sandbox's display or in a headless compositor, input from a session. Also CI, the static,
   steamrt, appimage, web and msvc builds, where SDL and OpenSSL come from, generated shader
-  headers, the subsystem and the console of a Windows app.
+  headers, the subsystem and the console of a Windows app, a Steam Deck: pairing,
+  finding one on the network, uploading, running and debugging a build on it.
 - `.agents/app-scenes.md`: the app's setup in `main.c` (window, asset and user directory mounts,
   PhysFS write paths); writing a scene: `SCENE_VAR`, what `init` guards on a reinit, the reload
   hooks, scene arguments, a switch against a push; a scene's coroutines and bgame's group of

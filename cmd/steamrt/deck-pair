@@ -1,0 +1,51 @@
+#!/bin/sh -e
+
+CMD_DIR=$(dirname "$0")
+. "${CMD_DIR}/deck.sh"
+
+if [ "$#" -gt 1 ]
+then
+	echo "usage: $0 [name or address]" >&2
+	exit 1
+fi
+
+if [ "$#" -eq 1 ]
+then
+	DECK=$1
+fi
+deck_find
+
+if deck_ssh true 2> /dev/null
+then
+	echo "Already paired with ${DECK_NAME} (${DECK_LOGIN}@${DECK_ADDR})"
+else
+	KEY_DATA=$(ssh-add -L | awk '$1 == "ssh-rsa" { print $2; exit }')
+	if [ -z "${KEY_DATA}" ]
+	then
+		echo "The ssh agent holds no ssh-rsa key (ssh-add -L)" >&2
+		exit 1
+	fi
+
+	echo "Approve the pairing request on ${DECK_NAME} (${DECK_ADDR})"
+	if ! printf 'ssh-rsa %s devkit-client:%s@%s 900b919520e4cf601998a71eec318fec\n' "${KEY_DATA}" "$(id -un)" "$(uname -n)" |
+		curl -sS --fail-with-body --max-time 60 \
+			-H "Content-Type: text/plain" \
+			--data-binary @- \
+			"http://${DECK_ADDR}:${DECK_PORT}/register"
+	then
+		echo
+		echo "${DECK_NAME} refused the pairing" >&2
+		exit 1
+	fi
+
+	if ! deck_ssh true
+	then
+		echo "${DECK_NAME} took the key, but ${DECK_LOGIN}@${DECK_ADDR} does not accept it" >&2
+		exit 1
+	fi
+
+	echo "Paired with ${DECK_NAME} (${DECK_LOGIN}@${DECK_ADDR})"
+fi
+
+deck_sync_utils
+echo "Synced devkit-utils to ${DECK_NAME}"

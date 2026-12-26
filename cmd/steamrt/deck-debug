@@ -1,0 +1,38 @@
+#!/bin/sh -e
+
+CMD_DIR=$(dirname "$0")
+RELOADABLE=OFF
+. "${CMD_DIR}/../common.sh"
+. "${CMD_DIR}/deck.sh"
+
+"${CMD_DIR}/deck-upload"
+deck_find
+
+DECK_LISTENING="ss -Hltn 'sport = :${DECK_GDB_PORT}' | grep -q ."
+if deck_ssh "${DECK_LISTENING}"
+then
+	echo "Port ${DECK_GDB_PORT} of ${DECK_NAME} is taken: is a debugged ${APP} still running?" >&2
+	exit 1
+fi
+
+deck_write_launcher "gdbserver --once 127.0.0.1:${DECK_GDB_PORT} bin/${APP}" "$@"
+if ! deck_run_game
+then
+	deck_write_launcher "bin/${APP}"
+	exit 1
+fi
+
+if ! deck_ssh "timeout ${DECK_START_TIMEOUT} sh -c \"until ${DECK_LISTENING}; do sleep 0.2; done\""
+then
+	echo "${APP} did not start under gdbserver on ${DECK_NAME}; its output:" >&2
+	deck_ssh cat "devkit-game/${DECK_TITLE}/output.log" >&2
+	deck_write_launcher "bin/${APP}"
+	exit 1
+fi
+
+gdb \
+	-ex "target remote | ${DECK_SSH} -W 127.0.0.1:${DECK_GDB_PORT} ${DECK_LOGIN}@${DECK_ADDR}" \
+	-ex continue \
+	"bin/steamrt/${BUILD_DIR}/${APP}" || true
+
+deck_write_launcher "bin/${APP}"

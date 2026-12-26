@@ -1,0 +1,13 @@
+#!/bin/sh -e
+
+CMD_DIR=$(dirname "$0")
+RELOADABLE=OFF
+. "${CMD_DIR}/../common.sh"
+. "${CMD_DIR}/deck.sh"
+
+"${CMD_DIR}/deck-upload"
+deck_find
+
+deck_write_launcher "bin/${APP}" "$@"
+deck_run_game
+deck_ssh tail -n +1 -F "devkit-game/${DECK_TITLE}/output.log"
