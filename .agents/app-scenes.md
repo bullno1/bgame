@@ -65,6 +65,18 @@
   freed or the pointer to it is zeroed with the scene's variables; a member left behind
   in freed memory corrupts the next reload, not the change that left it. rc's
   coroutines stay out of the group, since rc replies to each one a reload terminated.
+- A suspended coroutine has no native frame, so gdb's `backtrace` never shows where one
+  waits. The scripts that start gdb go through `run_gdb` (`cmd/common.sh`), which loads
+  blibs's `bco-gdb.py` with `bgame_coros` as its default group: `help bco` there lists
+  what prints the group's coroutines and one coroutine by its handle, which is the only
+  way to rc's, since they are not in the group. Only a `bco_call` chain prints as one
+  stack: a coroutine that waits on another spawned on its own storage shows as two
+  entries with nothing between them, and the link is found in the waiter's variables at
+  best. The script reads bco's private layout and the names its macros generate, with
+  no test behind it, so a change of those in `bco.h` is made in the script too. Checked
+  on optimized and unoptimized builds of gcc and clang, a core file, a remote target and
+  the reloadable game under `cmd/linux/run`. Not tried: `deck-debug` against a Deck,
+  another debugger than gdb.
 - `BGAME_SCOPE(enter, exit)` is a one-iteration loop keyed on `__LINE__`. Two on one line collide.
   Leave one early with `continue`, which runs the exit; `break` skips it. The same holds
   for `BUI`, whose close is the loop's increment: a `break` leaves the element open.

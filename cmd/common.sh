@@ -45,6 +45,11 @@ BUILD_DIR="${BUILD_TYPE}-${SUFFIX}"
 ROOT=$(pwd -P)
 BGAME_DIR=$(cd -P "${CMD_DIR}/../.." && pwd -P)
 BGAME_DIR=${BGAME_DIR#"${ROOT}"/}
+BLIBS_DIR=${BLIBS_DIR:-$(dirname "${BGAME_DIR}")/blibs}
+
+run_gdb() {
+	gdb -x "${BLIBS_DIR}/bco-gdb.py" -ex "set bco default-group bgame_coros" "$@"
+}
 
 lock_build_dir() {
 	if [ "${BGAME_LOCKED_BUILD_DIR:-}" = "$1" ]
