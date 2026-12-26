@@ -1,3 +1,5 @@
+# TODO-UPDATE-COMMENT: The scripts in cmd/steamrt/deck set CMD_DIR to cmd/steamrt, not to their own directory
+# ---
 # Sourced by every script in this directory. The caller sets CMD_DIR to the
 # directory of the running script, and the current directory must be the
 # project root, which holds bgame.env:

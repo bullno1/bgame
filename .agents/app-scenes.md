@@ -75,7 +75,7 @@
   best. The script reads bco's private layout and the names its macros generate, with
   no test behind it, so a change of those in `bco.h` is made in the script too. Checked
   on optimized and unoptimized builds of gcc and clang, a core file, a remote target and
-  the reloadable game under `cmd/linux/run`. Not tried: `deck-debug` against a Deck,
+  the reloadable game under `cmd/linux/run`. Not tried: `deck/debug` against a Deck,
   another debugger than gdb.
 - `BGAME_SCOPE(enter, exit)` is a one-iteration loop keyed on `__LINE__`. Two on one line collide.
   Leave one early with `continue`, which runs the exit; `break` skips it. The same holds

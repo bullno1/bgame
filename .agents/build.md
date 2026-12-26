@@ -167,7 +167,7 @@ sets the glibc floor (the binary needs 2.34 today, so Ubuntu 22.04 runs it), and
   output's time, so a header another directory wrote ran its step again in this one, same
   bytes or not, and that write ran it again in the other: a build in one directory made
   the next build in any other regenerate every header and relink, and two watchers, the
-  Linux one and `deck-watch`, built without end on a single change. A build in another
+  Linux one and `deck/watch`, built without end on a single change. A build in another
   directory at the same time could rewrite a header under a compile, which clang reported
   as a crash with exit code 135 (a bus error). And a build woke the watchers with its own
   writes. Two fixes that kept the shared headers were made and dropped: `bgame-shaderc`
@@ -181,15 +181,19 @@ sets the glibc floor (the binary needs 2.34 today, so Ubuntu 22.04 runs it), and
 
 ## A Steam Deck
 
-`cmd/steamrt/deck-pair` pairs with a Deck the way Valve's devkit client does, which has no
+`cmd/steamrt/deck/pair` pairs with a Deck the way Valve's devkit client does, which has no
 command line: its source (`steamos-devkit`, `register` and `new_or_ensure_game` of
 `client/devkit_client`) and the Deck's side of it (`steamos-devkit-service`, the `/register`
-handler and its hooks) are the reference for what is sent. `deck-upload` puts the static
-steamrt build there as a devkit title, `deck-run` and `deck-debug` upload and then start
-it, the second under gdbserver with gdb here. `deck-watch` is hot reload on a Deck: it
+handler and its hooks) are the reference for what is sent. `deck/upload` puts the static
+steamrt build there as a devkit title, `deck/run` and `deck/debug` upload and then start
+it, the second under gdbserver with gdb here. `deck/watch` is hot reload on a Deck: it
 puts the reloadable build there, starts it, and pushes every build of the watched
-directories after it. `deck.sh` is sourced by all of them.
+directories after it. `deck/deck.sh` is sourced by all of them.
 
+- The scripts are in a directory of their own under the platform's, and each sets
+  `CMD_DIR` to the platform's directory, not to its own: `common.sh` finds the bgame
+  checkout two levels above `CMD_DIR`, and the `build` and `sdk.sh` they use are the
+  platform's.
 - The key is the first `ssh-rsa` key of the ssh agent, by the user's word: no key file is
   made or read, the devkit client's own key is not shared, and ssh logs in through the agent
   with whatever it holds. It has to be RSA: the service refuses a key of any other type. The
@@ -205,7 +209,7 @@ directories after it. `deck.sh` is sourced by all of them.
   caches the last announcement. The service has `ForcePublishInterval` (its `[Settings]`)
   to announce on a timer, off by default; not tried.
 - Only `avahi-browse` is asked, and only for IPv4, which is all the service listens on.
-  `DECK` in the environment, or the argument of `deck-pair`, is a name, a host name or an
+  `DECK` in the environment, or the argument of `deck/pair`, is a name, a host name or an
   address: it picks one of several, and an address mDNS does not know is used as it is.
   What is remembered is whatever answered last, so with several Decks it is the one last
   named.
@@ -219,7 +223,7 @@ directories after it. `deck.sh` is sourced by all of them.
   with it: moving the pin follows them. The pin is the commit whose scripts and service
   everything here was read against, so a moved pin means reading what changed. The clone is
   beside `DECK_LAST` and not under a project's `.build`: it belongs to no project, and
-  `deck-pair` needs no project root. Nothing is deleted on the Deck, as the client deletes
+  `deck/pair` needs no project root. Nothing is deleted on the Deck, as the client deletes
   nothing: a script a later commit drops stays there.
 - A title is a name and needs no app id: Steam keeps it as a shortcut that is no Steam
   game. An app id only matters to a game that uses Steamworks (the client's "Force AppID"
@@ -227,8 +231,8 @@ directories after it. `deck.sh` is sourced by all of them.
   it to fit the pattern the client checks before it uploads (`GAMEID_ALLOWED_PATTERN` of
   its `gui2`): Steam answers a name outside it, one that starts with a digit for one, with
   "missing/invalid arguments" and nothing more.
-- `deck-upload` sends the static build, and `deck-run` and `deck-debug` through it: a
-  reloadable one installs nothing, and is `deck-watch`'s alone. `deck-upload`
+- `deck/upload` sends the static build, and `deck/run` and `deck/debug` through it: a
+  reloadable one installs nothing, and is `deck/watch`'s alone. `deck/upload`
   builds it first, every time and not only when there is none, by the user's word that it
   should not be a separate step: a build that is behind the sources is as silent as an
   upload that is behind the build. It holds the build directory's lock over the build and
@@ -242,9 +246,9 @@ directories after it. `deck.sh` is sourced by all of them.
   Deck, never part of the upload. The arguments and the debugger are in that file and not
   in the title's command line or environment: how Steam splits a command line is not
   known, and the Deck's script keeps the old environment when it is given an empty one.
-  `deck-upload` and the end of `deck-debug` write the plain one, so the title started from
+  `deck/upload` and the end of `deck/debug` write the plain one, so the title started from
   the Deck's library is the game and not a gdbserver waiting for a debugger.
-- The launcher sends the game's output to a file in the title's directory, which `deck-run`
+- The launcher sends the game's output to a file in the title's directory, which `deck/run`
   follows: the log of Steam that would hold it holds everything else too. The game's
   stdout is block buffered into a file, hence `stdbuf`, which the runtime has, as it has
   gdbserver (its package list is published beside its images).
@@ -257,14 +261,14 @@ directories after it. `deck.sh` is sourced by all of them.
   (Steam not running, an error for an answer). The registration still goes by the word of
   success in its output, which a Deck gave. What a failed start shows leaves out the line
   with Steam's session token, since it is what gets pasted into a report.
-- `deck-watch` needs nothing of the loader: the loader reloads on a file renamed over the
+- `deck/watch` needs nothing of the loader: the loader reloads on a file renamed over the
   module, which is how rsync writes by default, and an asset reloads the same way. Never
   `--inplace`, nor a copy that writes the file where it is: that writes into the file the
   game has mapped.
 - What it sends is picked by name from the build's output directory (`build_and_stage`),
   there being no install: the loader, the module and the shared libraries, without the
   debug files. The copy into the stage is made under the build directory's lock and the
-  push after the lock is given up, as in `deck-upload`.
+  push after the lock is given up, as in `deck/upload`.
 - It goes into the same title, beside the static build's `bin` and never into it:
   `bgame_app_mount_assets` takes `assets.bin` beside the executable first, and a static
   upload leaves one in `bin`, which nothing deletes. The assets directory goes to the
@@ -293,7 +297,7 @@ directories after it. `deck.sh` is sourced by all of them.
 - The follower of the game's output is the ssh itself as the background job, never
   `deck_ssh`: a function in the background is a subshell, and ending it leaves the ssh.
 - The launcher stays the reloadable one when the watcher ends, since the title started
-  from the library is still a game; `deck-upload` writes the static one back.
+  from the library is still a game; `deck/upload` writes the static one back.
 - It runs beside the Linux watcher: the two build directories share nothing a build
   writes, so each builds once for a change, of a source or of a shader (the AppImage
   section has what they once shared).
@@ -301,14 +305,14 @@ directories after it. `deck.sh` is sourced by all of them.
   on the Deck's loopback only (it has no authentication) and nothing is left behind here.
   Nothing may connect to that port first to see whether it is open: gdbserver runs with
   `--once` and would take the probe for its debugger, so the wait asks `ss`. The symbols
-  are the local binary's, which is why `deck-debug` uploads first: an older binary on the
+  are the local binary's, which is why `deck/debug` uploads first: an older binary on the
   Deck would be debugged with the wrong lines. Libraries are read from the Deck (gdb's
   default sysroot for a remote target), which is correct for a container whose files are
   not here; how long that takes over ssh is not measured.
 - gdb is kept from its native target (`auto-connect-native-target`): the remote target ends
   with the game, since gdbserver exits with it, and a `run` after that would otherwise
   start the local binary, loaded only for its symbols, on this machine. It is refused
-  instead, and the game is started again by running `deck-debug` again. A `run` that
+  instead, and the game is started again by running `deck/debug` again. A `run` that
   starts it again on the Deck needs the extended remote protocol and a gdbserver that
   outlives the game, which `--once`, the check of the port and the launcher written back
   at the end all count on not being there.
@@ -316,17 +320,17 @@ directories after it. `deck.sh` is sourced by all of them.
   for the key once per connection, a run makes a dozen, and an agent that confirms each
   use asked that often. Three things follow. The connection is a process that stays, so
   no ssh may start while the build directory's lock is held, or it holds the lock for as
-  long as it lives: `deck-upload` gives the lock up first. Its socket is named by the login
+  long as it lives: `deck/upload` gives the lock up first. Its socket is named by the login
   and the host under the runtime directory, not by ssh's hash under the cache, since a
   socket's path is short and ssh adds to it. And a Deck that went away would leave it
   hanging, hence the keepalive; not tried.
 - An ssh that sends nothing runs without stdin (`deck_ssh`, against `deck_ssh_stdin`):
   ssh reads whatever its stdin has, which is the input meant for gdb at the end of
-  `deck-debug`.
+  `deck/debug`.
 - ssh never checks the host key (`deck_ssh`), as the client does not: a development Deck is
   reimaged and readdressed.
 - ssh is held to public keys and not run in batch mode (`DECK_SSH`). An unpaired Deck must
-  fail at once, where it would otherwise stop a script at a password prompt: `deck-pair`
+  fail at once, where it would otherwise stop a script at a password prompt: `deck/pair`
   tells a paired Deck by a plain ssh that works. Batch mode does that too, but it also
   silences what ssh itself asks to unlock a key, a card's PIN among them, and the user's
   key is on a card: with it the first connection was refused without a question. An
@@ -345,9 +349,9 @@ directories after it. `deck.sh` is sourced by all of them.
   real: the fetch of the pinned commit, the lookup against a Deck, gdb reading a steamrt
   binary's separate debug file. On a Deck, by the user's runs and not a session's, which
   has no agent with the key: the pairing, the upload, the registration and Steam starting
-  the game from `launch.sh`. Not tried there: the output followed by `deck-run` with the
+  the game from `launch.sh`. Not tried there: the output followed by `deck/run` with the
   start read off the launcher, the game under gdbserver in the container, the keepalive.
-  `deck-watch` was checked against a smaller stand-in: stubs for ssh and Steam's two
+  `deck/watch` was checked against a smaller stand-in: stubs for ssh and Steam's two
   calls, with the real rsync and inotifywait, and the game's count of reloads read over
   remote control. Once with a stub for the container's build and the Linux reloadable
   build as the game, as `sh` of bash and of busybox; once with the real SDK building the

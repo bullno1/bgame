@@ -1,11 +1,11 @@
 #!/bin/sh -e
 
-CMD_DIR=$(dirname "$0")
+CMD_DIR=$(dirname "$0")/..
 RELOADABLE=OFF
 . "${CMD_DIR}/../common.sh"
-. "${CMD_DIR}/deck.sh"
+. "${CMD_DIR}/deck/deck.sh"
 
-"${CMD_DIR}/deck-upload"
+"${CMD_DIR}/deck/upload"
 deck_find
 
 DECK_LISTENING="ss -Hltn 'sport = :${DECK_GDB_PORT}' | grep -q ."

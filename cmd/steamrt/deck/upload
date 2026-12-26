@@ -1,10 +1,10 @@
 #!/bin/sh -e
 
-CMD_DIR=$(dirname "$0")
+CMD_DIR=$(dirname "$0")/..
 RELOADABLE=OFF
 . "${CMD_DIR}/../common.sh"
 . "${CMD_DIR}/sdk.sh"
-. "${CMD_DIR}/deck.sh"
+. "${CMD_DIR}/deck/deck.sh"
 
 OUT=".build/steamrt/${BUILD_DIR}"
 STAGE="${OUT}/deck"
